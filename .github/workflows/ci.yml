@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  flutter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Locate Planner sources (unzips planner-updated.zip if present)
+        run: |
+          if [ -f planner-updated.zip ]; then
+            rm -rf src && mkdir src && unzip -q planner-updated.zip -d src
+            SRC=$(dirname "$(find src -maxdepth 2 -name pubspec.yaml | head -1)")
+          else
+            SRC=.
+          fi
+          echo "SRC=$(realpath "$SRC")" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: SQLite for sqflite_common_ffi tests
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+
+      - name: Generate a fresh Flutter project and merge Planner into it
+        run: |
+          flutter create --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/planner_app"
+          python3 "$SRC/tool/bootstrap_android.py" "$SRC" "$RUNNER_TEMP/planner_app"
+
+      - name: Pub get
+        working-directory: ${{ runner.temp }}/planner_app
+        run: flutter pub get
+
+      - name: Analyze (errors and warnings fail; infos are reported only)
+        working-directory: ${{ runner.temp }}/planner_app
+        run: flutter analyze --no-fatal-infos
+
+      - name: Test
+        working-directory: ${{ runner.temp }}/planner_app
+        run: flutter test
+
+      - name: Build Android debug APK
+        working-directory: ${{ runner.temp }}/planner_app
+        run: flutter build apk --debug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: planner-debug-apk
+          path: ${{ runner.temp }}/planner_app/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+
+  swift-shared:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Locate Planner sources (unzips planner-updated.zip if present)
+        run: |
+          if [ -f planner-updated.zip ]; then
+            rm -rf src && mkdir src && unzip -q planner-updated.zip -d src
+            SRC=$(dirname "$(find src -maxdepth 2 -name pubspec.yaml | head -1)")
+          else
+            SRC=.
+          fi
+          echo "SRC=$(cd "$SRC" && pwd)" >> "$GITHUB_ENV"
+
+      - name: Compile and run the shared Swift state check
+        run: |
+          mkdir -p "$RUNNER_TEMP/sw"
+          cp "$SRC/ios/Shared/PlannerState.swift" "$RUNNER_TEMP/sw/PlannerState.swift"
+          cp "$SRC/ci/decode_check.swift" "$RUNNER_TEMP/sw/main.swift"
+          swiftc -o "$RUNNER_TEMP/sw/decode_check" "$RUNNER_TEMP/sw/PlannerState.swift" "$RUNNER_TEMP/sw/main.swift"
+          "$RUNNER_TEMP/sw/decode_check"

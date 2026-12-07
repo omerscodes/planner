@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Merge the Planner sources into a freshly generated Flutter project (Android).
+
+usage: bootstrap_android.py <planner_src_dir> <flutter_app_dir>
+Idempotent: safe to run twice.
+"""
+import pathlib
+import re
+import shutil
+import sys
+
+APP_ID = "com.planner.app"
+
+src = pathlib.Path(sys.argv[1])
+app = pathlib.Path(sys.argv[2])
+
+
+def copy_dir(a: pathlib.Path, b: pathlib.Path) -> None:
+    shutil.copytree(a, b, dirs_exist_ok=True)
+
+
+# 1) Dart side -------------------------------------------------------------
+for name in ("lib", "test"):
+    target = app / name
+    if target.exists():
+        shutil.rmtree(target)
+    copy_dir(src / name, target)
+for name in ("pubspec.yaml", "analysis_options.yaml"):
+    shutil.copy(src / name, app / name)
+
+# 2) Android sources -------------------------------------------------------
+main = app / "android/app/src/main"
+for pattern in ("kotlin/**/MainActivity.kt", "java/**/MainActivity.*"):
+    for f in main.glob(pattern):
+        f.unlink()  # template activity lives in another package
+copy_dir(src / "android/app/src/main/kotlin", main / "kotlin")
+copy_dir(src / "android/app/src/main/res", main / "res")
+
+# 3) Gradle ----------------------------------------------------------------
+gradle = next(
+    (p for p in (app / "android/app/build.gradle.kts", app / "android/app/build.gradle") if p.exists()),
+    None,
+)
+if gradle is None:
+    sys.exit("app/build.gradle(.kts) not found")
+text = gradle.read_text()
+text = re.sub(r"""(namespace\s*=?\s*)(["'])[^"']*\2""", rf'\1"{APP_ID}"', text)
+text = re.sub(r"""(applicationId\s*=?\s*)(["'])[^"']*\2""", rf'\1"{APP_ID}"', text)
+text = re.sub(r"(minSdk(?:Version)?\s*=?\s*)(?:flutter\.minSdkVersion|\d+)", r"\g<1>26", text)
+if "core-ktx" not in text:
+    kts = gradle.suffix == ".kts"
+    dep = 'implementation("androidx.core:core-ktx:1.13.1")' if kts else "implementation 'androidx.core:core-ktx:1.13.1'"
+    m = re.search(r"^dependencies\s*\{", text, re.M)
+    if m:
+        text = text[: m.end()] + f"\n    {dep}" + text[m.end():]
+    else:
+        text += f"\n\ndependencies {{\n    {dep}\n}}\n"
+gradle.write_text(text)
+
+# 4) Manifest --------------------------------------------------------------
+manifest = main / "AndroidManifest.xml"
+m = manifest.read_text()
+perms = [
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.RECEIVE_BOOT_COMPLETED",
+]
+for perm in perms:
+    if perm not in m:
+        m = re.sub(r"(<manifest[^>]*>)", rf'\1\n    <uses-permission android:name="{perm}" />', m, count=1)
+m = re.sub(r'android:label="[^"]*"', 'android:label="Planner"', m, count=1)
+if ".ReminderReceiver" not in m:
+    m = m.replace("</application>", '    <receiver android:name=".ReminderReceiver" android:exported="false" />\n    </application>', 1)
+if ".PlannerWidgetProvider" not in m:
+    receivers = """
+        <receiver android:name=".PlannerWidgetProvider" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/planner_widget_info" />
+        </receiver>
+        <receiver android:name=".PlannerActionReceiver" android:exported="false" />
+        <receiver android:name=".PlannerBootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+    """
+    m = m.replace("</application>", receivers + "</application>", 1)
+if 'android:name=".MainActivity"' not in m:
+    sys.exit("manifest activity is not .MainActivity; check the template")
+manifest.write_text(m)
+print("bootstrap ok:", APP_ID)

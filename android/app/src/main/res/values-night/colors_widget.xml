@@ -1,0 +1,9 @@
+<resources>
+    <color name="planner_bg">#E617191F</color>
+    <color name="planner_stroke">#1FFFFFFF</color>
+    <color name="planner_text">#FFFFFF</color>
+    <color name="planner_text_secondary">#9A9FAB</color>
+    <color name="planner_check_ring">#6B7080</color>
+    <color name="planner_check_fill">#FFFFFF</color>
+    <color name="planner_check_fg">#0D0E11</color>
+</resources>

@@ -1,0 +1,20 @@
+<!-- 1) Above <application> -->
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+<!-- 2) Inside <application>; set android:label="Planner"; the activity must be android:name=".MainActivity" -->
+<receiver android:name=".PlannerWidgetProvider" android:exported="true">
+    <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+    </intent-filter>
+    <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/planner_widget_info" />
+</receiver>
+<receiver android:name=".PlannerActionReceiver" android:exported="false" />
+<receiver android:name=".ReminderReceiver" android:exported="false" />
+<receiver android:name=".PlannerBootReceiver" android:exported="false">
+    <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+    </intent-filter>
+</receiver>

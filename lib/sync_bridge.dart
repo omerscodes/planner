@@ -1,0 +1,126 @@
+import 'dart:convert';
+
+import 'package:home_widget/home_widget.dart';
+
+import 'models.dart';
+
+/// Parsed copy of the shared `planner_state_json` snapshot.
+class Snapshot {
+  const Snapshot({
+    required this.updatedAt,
+    required this.currentPage,
+    required this.categories,
+    required this.tasks,
+    this.schemaVersion = 1,
+    this.hideTaskTitles = false,
+  });
+
+  /// Contract version of the payload; payloads written before versioning
+  /// existed have no field and read as 1 (they differ only by missing optional keys).
+  final int schemaVersion;
+
+  /// When true the writer has already replaced task titles with a generic
+  /// label; native code does the same for any title it still finds.
+  final bool hideTaskTitles;
+  final String updatedAt;
+  final int currentPage;
+  final List<Category> categories;
+  final List<Task> tasks;
+}
+
+/// Reads/writes the canonical snapshot in the shared store:
+///  - iOS: UserDefaults(suiteName: group.com.planner.app)
+///  - Android: SharedPreferences ("HomeWidgetPreferences" file used by home_widget)
+class WidgetSyncBridge {
+  static const key = 'planner_state_json';
+  static const appGroup = 'group.com.planner.app';
+
+  /// Version of the shared JSON contract written by [encode].
+  static const schemaVersion = 1;
+
+  /// Title shown for every task while "hide task titles" is on.
+  static const hiddenTaskTitle = 'Task';
+
+  /// Decides one task that differs between the snapshot (edited natively) and
+  /// the database. The native copy wins unless the app's copy is strictly newer:
+  /// higher revision, or the same revision with a later change time. A native
+  /// edit that carries no newer stamp (older widget code) still wins, because
+  /// the snapshot only differs from the app's last write if something changed it.
+  static bool nativeWins(Task local, Task native) {
+    if (local.isDone == native.isDone) return false;
+    if (native.revision != local.revision) return native.revision > local.revision;
+    if (native.updatedAtMs != local.updatedAtMs) {
+      return native.updatedAtMs > local.updatedAtMs;
+    }
+    return true;
+  }
+
+  Future<void> init() async {
+    try {
+      await HomeWidget.setAppGroupId(appGroup);
+    } catch (_) {
+      // Platform channel unavailable (tests/desktop): sync is simply skipped.
+    }
+  }
+
+  Future<void> write(String json) async {
+    try {
+      await HomeWidget.saveWidgetData<String>(key, json);
+      await HomeWidget.updateWidget(
+        iOSName: 'PlannerWidget', // WidgetKit `kind`
+        androidName: 'PlannerWidgetProvider', // class in com.planner.app
+      );
+    } catch (_) {}
+  }
+
+  Future<String?> read() async {
+    try {
+      return await HomeWidget.getWidgetData<String>(key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String encode({
+    required DateTime updatedAt,
+    required int currentPage,
+    required List<Category> categories,
+    required List<Task> tasks,
+    String appTitle = 'Planner',
+    bool hideTaskTitles = false,
+  }) =>
+      jsonEncode({
+        'schemaVersion': schemaVersion,
+        'updatedAt': isoUtc(updatedAt),
+        'currentPage': currentPage,
+        'categories': categories.map((c) => c.toJson()).toList(),
+        'tasks': [
+          for (final t in tasks)
+            {...t.toJson(), if (hideTaskTitles) 'title': hiddenTaskTitle},
+        ],
+        'appTitle': appTitle,
+        'hideTaskTitles': hideTaskTitles,
+      });
+
+  static Snapshot? parse(String raw) {
+    try {
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      return Snapshot(
+        schemaVersion: (m['schemaVersion'] as num?)?.toInt() ?? 1,
+        hideTaskTitles: m['hideTaskTitles'] as bool? ?? false,
+        updatedAt: m['updatedAt'] as String,
+        currentPage: (m['currentPage'] as num?)?.toInt() ?? 0,
+        categories: [
+          for (final c in m['categories'] as List)
+            Category.fromJson(c as Map<String, dynamic>)
+        ],
+        tasks: [
+          for (final t in m['tasks'] as List)
+            Task.fromJson(t as Map<String, dynamic>)
+        ],
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}

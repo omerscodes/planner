@@ -1,0 +1,7 @@
+<resources>
+    <color name="lock_text">#FFFFFF</color>
+    <color name="lock_text_secondary">#A0A5B1</color>
+    <color name="lock_teal">#35C0B8</color>
+    <color name="lock_teal_text">#86E3DB</color>
+    <color name="lock_gray">#6B7075</color>
+</resources>

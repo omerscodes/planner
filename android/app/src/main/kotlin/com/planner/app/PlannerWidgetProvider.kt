@@ -1,0 +1,126 @@
+package com.planner.app
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StrikethroughSpan
+import android.view.View
+import android.widget.RemoteViews
+
+class PlannerWidgetProvider : AppWidgetProvider() {
+
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        ids.forEach { render(context, manager, it) }
+    }
+
+    companion object {
+        private val ROW = intArrayOf(R.id.row0, R.id.row1, R.id.row2, R.id.row3, R.id.row4, R.id.row5, R.id.row6)
+        private val CHK = intArrayOf(R.id.chk0, R.id.chk1, R.id.chk2, R.id.chk3, R.id.chk4, R.id.chk5, R.id.chk6)
+        private val TXT = intArrayOf(R.id.txt0, R.id.txt1, R.id.txt2, R.id.txt3, R.id.txt4, R.id.txt5, R.id.txt6)
+        private val HDR = intArrayOf(R.id.hdr0, R.id.hdr1, R.id.hdr2, R.id.hdr3, R.id.hdr4, R.id.hdr5, R.id.hdr6)
+
+        fun refreshAll(context: Context) {
+            val mgr = AppWidgetManager.getInstance(context)
+            val ids = mgr.getAppWidgetIds(ComponentName(context, PlannerWidgetProvider::class.java))
+            ids.forEach { render(context, mgr, it) }
+        }
+
+        private fun actionIntent(
+            ctx: Context, action: String, path: String, configure: Intent.() -> Unit,
+        ): PendingIntent {
+            val i = Intent(ctx, PlannerActionReceiver::class.java).apply {
+                this.action = action
+                data = Uri.parse("planner://$path") // makes each PendingIntent distinct
+                configure()
+            }
+            return PendingIntent.getBroadcast(
+                ctx, 0, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        private fun render(ctx: Context, mgr: AppWidgetManager, widgetId: Int) {
+            val v = RemoteViews(ctx.packageName, R.layout.widget_planner)
+            val state = PlannerStorage.load(ctx)
+            val rows = state?.let { PlannerStorage.rows(it) } ?: emptyList()
+            val count = PlannerStorage.pageCount(rows)
+            val page = (state?.optInt("currentPage", 0) ?: 0).coerceIn(0, count - 1)
+            val slice = PlannerStorage.pages(rows, PlannerStorage.PAGE_SIZE)[page]
+
+            val secondary = ctx.getColor(R.color.planner_text_secondary)
+
+            for (i in 0 until PlannerStorage.PAGE_SIZE) {
+                val row = slice.getOrNull(i)
+                if (row == null) {
+                    v.setViewVisibility(ROW[i], View.GONE)
+                    continue
+                }
+                v.setViewVisibility(ROW[i], View.VISIBLE)
+                if (row.isHeader) {
+                    v.setViewVisibility(CHK[i], View.GONE)
+                    v.setViewVisibility(TXT[i], View.GONE)
+                    v.setViewVisibility(HDR[i], View.VISIBLE)
+                    v.setTextViewText(HDR[i], row.title)
+                } else {
+                    v.setViewVisibility(CHK[i], View.VISIBLE)
+                    v.setViewVisibility(TXT[i], View.VISIBLE)
+                    v.setViewVisibility(HDR[i], View.GONE)
+                    val text = SpannableString(row.title)
+                    if (row.done) {
+                        text.setSpan(StrikethroughSpan(), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        text.setSpan(ForegroundColorSpan(secondary), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    v.setTextViewText(TXT[i], text)
+                    v.setImageViewResource(CHK[i], if (row.done) R.drawable.ic_check_on else R.drawable.ic_check_off)
+                    val id = row.taskId.orEmpty()
+                    v.setOnClickPendingIntent(
+                        CHK[i],
+                        actionIntent(ctx, PlannerActionReceiver.ACTION_TOGGLE, "toggle/$id") {
+                            putExtra(PlannerActionReceiver.EXTRA_TASK_ID, id)
+                        },
+                    )
+                }
+            }
+
+            if (state == null) {
+                v.setViewVisibility(ROW[0], View.VISIBLE)
+                v.setViewVisibility(CHK[0], View.GONE)
+                v.setViewVisibility(TXT[0], View.GONE)
+                v.setViewVisibility(HDR[0], View.VISIBLE)
+                v.setTextViewText(HDR[0], "Open Planner to get started")
+            }
+
+            v.setTextViewText(R.id.title, PlannerStorage.title(state))
+            v.setTextViewText(R.id.page_label, "${page + 1}/$count")
+            v.setInt(R.id.btn_up, "setImageAlpha", if (page > 0) 255 else 70)
+            v.setInt(R.id.btn_down, "setImageAlpha", if (page < count - 1) 255 else 70)
+            v.setOnClickPendingIntent(
+                R.id.btn_up,
+                actionIntent(ctx, PlannerActionReceiver.ACTION_PAGE, "page/up") {
+                    putExtra(PlannerActionReceiver.EXTRA_DELTA, -1)
+                },
+            )
+            v.setOnClickPendingIntent(
+                R.id.btn_down,
+                actionIntent(ctx, PlannerActionReceiver.ACTION_PAGE, "page/down") {
+                    putExtra(PlannerActionReceiver.EXTRA_DELTA, 1)
+                },
+            )
+
+            ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.let { launch ->
+                v.setOnClickPendingIntent(
+                    R.id.title,
+                    PendingIntent.getActivity(ctx, 0, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+                )
+            }
+
+            mgr.updateAppWidget(widgetId, v)
+        }
+    }
+}

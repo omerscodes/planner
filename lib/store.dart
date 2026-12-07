@@ -1,0 +1,665 @@
+import 'package:characters/characters.dart';
+import 'package:flutter/foundation.dart';
+
+import 'db.dart';
+import 'lock_screen.dart';
+import 'models.dart';
+import 'palette.dart';
+import 'reminders.dart';
+import 'sync_bridge.dart';
+
+/// Single source of truth for the UI. SQLite is canonical inside the app;
+/// every mutation republishes `planner_state_json` for widgets/lock screen.
+class PlannerStore extends ChangeNotifier {
+  PlannerStore({
+    PlannerDb? db,
+    WidgetSyncBridge? bridge,
+    ReminderBridge? reminders,
+    DateTime Function()? now,
+    void Function(String message)? log,
+  })  : _db = db ?? PlannerDb(),
+        _bridge = bridge ?? WidgetSyncBridge(),
+        _reminders = reminders ?? ReminderBridge(),
+        _log = log ?? ((String m) => debugPrint(m)),
+        _now = now ?? DateTime.now {
+    _db.clock = _now; // task stamps follow the app clock
+  }
+
+  final ReminderBridge _reminders;
+
+  final DateTime Function() _now;
+  final void Function(String) _log;
+
+  final PlannerDb _db;
+  final WidgetSyncBridge _bridge;
+  final LockScreenBridge _lock = LockScreenBridge();
+
+  List<Category> categories = [];
+  List<Task> tasks = [];
+  int currentPage = 0;
+  bool lockScreen = false;
+
+  /// Privacy mode: task titles on the lock screen, in widgets and in
+  /// notifications are replaced by a generic label. The app itself is unaffected.
+  bool hideTaskTitles = false;
+  String themeMode = 'system'; // system | light | dark
+  String accentId = 'violet';
+
+  // Customisable texts (defaults below; saved in the meta table as text_<key>).
+  String appTitle = 'Planner';
+  String completedLabel = 'Completed Tasks';
+  String emptyText = 'All done here';
+  String newTaskHint = 'New task';
+
+  static const _textDefaults = {
+    'appTitle': 'Planner',
+    'completedLabel': 'Completed Tasks',
+    'emptyText': 'All done here',
+    'newTaskHint': 'New task',
+  };
+
+  void _applyText(String key, String v) {
+    switch (key) {
+      case 'appTitle':
+        appTitle = v;
+      case 'completedLabel':
+        completedLabel = v;
+      case 'emptyText':
+        emptyText = v;
+      case 'newTaskHint':
+        newTaskHint = v;
+    }
+  }
+  bool ready = false;
+
+  List<Task> openIn(String categoryId) =>
+      tasks.where((t) => t.categoryId == categoryId && !t.isDone).toList();
+  List<Task> get completed => tasks.where((t) => t.isDone).toList();
+
+  // ---------------------------------------------------------------- lifecycle
+
+  /// Set when startup fails (for example the database can't be opened), so the
+  /// screen can show the error instead of spinning forever.
+  String? initError;
+
+  Future<void> init() async {
+    try {
+      await _init();
+    } catch (e, st) {
+      initError = _describe(e, st);
+      _log('[planner] startup failed: $initError');
+      ready = false;
+      notifyListeners();
+    }
+  }
+
+  /// Recoveries that happened silently this run ('database', 'snapshot').
+  final List<String> recoveries = [];
+
+  /// Describes a failure without its message. Exception text can carry user
+  /// content (database errors repeat the SQL arguments, i.e. task titles), so
+  /// only the type and a few stack frames, which are our own code, are kept.
+  String _describe(Object e, [StackTrace? st]) {
+    final frames = st == null ? '' : '\n${st.toString().split('\n').take(4).join('\n')}';
+    return '${e.runtimeType}$frames';
+  }
+
+  /// The one place recoverable problems are logged.
+  void _report(String where, Object e, [StackTrace? st]) =>
+      _log('[planner] $where failed: ${_describe(e, st)}');
+
+  void _noteDbRecovery() {
+    if (_db.quarantinedAs == null || recoveries.contains('database')) return;
+    recoveries.add('database');
+    _log('[planner] recovered: unreadable database was set aside and replaced');
+  }
+
+  /// Completes when every mutation queued so far has finished (for example
+  /// before the app is suspended).
+  Future<void> flush() => _pending;
+
+  Future<void> retry() async {
+    initError = null;
+    notifyListeners();
+    await init();
+  }
+
+  Future<String> diagnostics() async {
+    final raw = await _bridge.read();
+    final snap = raw == null ? null : WidgetSyncBridge.parse(raw);
+    final now = _now();
+    final resets = categories
+        .where((c) => c.resetHour != null)
+        .map((c) => '${c.title} ${c.resetHour.toString().padLeft(2, '0')}:00${c.carryOver ? '' : ' (no carry over)'}')
+        .join(', ');
+    final pending = tasks
+        .where((t) => !t.isDone && t.reminderAt != null && t.reminderAt!.isAfter(now))
+        .length;
+    return [
+      'Tasks: ${tasks.length} (${completed.length} done)',
+      'Categories: ${categories.length}',
+      'Reminders pending: $pending',
+      'Resets: ${resets.isEmpty ? 'none' : resets}',
+      'Lock Screen card: ${lockScreen ? 'on' : 'off'}',
+      'Shared snapshot: ${snap == null ? 'missing' : '${snap.tasks.length} tasks, updated ${snap.updatedAt}'}',
+      'Page: $currentPage',
+    ].join('\n');
+  }
+
+  Future<void> _init() async {
+    await _bridge.init();
+    if (await _db.getMeta('seeded') == null) await _seed();
+    _noteDbRecovery();
+    await _healOrphans();
+    lockScreen = (await _db.getMeta('lockScreen') ?? '0') == '1';
+    hideTaskTitles = (await _db.getMeta('hideTaskTitles') ?? '0') == '1';
+    themeMode = await _db.getMeta('themeMode') ?? 'system';
+    accentId = await _db.getMeta('accent') ?? 'violet';
+    for (final k in _textDefaults.keys) {
+      _applyText(k, await _db.getMeta('text_$k') ?? _textDefaults[k]!);
+    }
+    await _reconcile();
+    await _dailyReset();
+    await _reload();
+    ready = true;
+    notifyListeners();
+    await _publish();
+    if (lockScreen) await _lock.start();
+  }
+
+  /// Call when the app returns to the foreground.
+  Future<void> onResume() async {
+    if (!ready) {
+      // A start that failed (say the database was briefly locked) gets another
+      // chance whenever the app comes back, with no loading screen.
+      if (initError != null) await retry();
+      return;
+    }
+    try {
+      await _apply(_dailyReset);
+      if (lockScreen) await _lock.start();
+    } catch (e, st) {
+      _report('resume', e, st); // never let a lifecycle callback throw
+    }
+  }
+
+  Future<void> _reload() async {
+    categories = await _db.categories();
+    tasks = await _db.tasks();
+    currentPage = int.tryParse(await _db.getMeta('currentPage') ?? '') ?? 0;
+  }
+
+  // -------------------------------------------------------------------- sync
+
+  Future<void> _rebuildSnapshot() async {
+    recoveries.add('snapshot');
+    _log('[planner] recovered: unreadable shared snapshot replaced from the database');
+    await _reload();
+    await _publish();
+  }
+
+  Future<void> _publish() async {
+    final json = WidgetSyncBridge.encode(
+      updatedAt: _now(),
+      currentPage: currentPage,
+      categories: categories,
+      tasks: tasks,
+      appTitle: appTitle,
+      hideTaskTitles: hideTaskTitles,
+    );
+    await _bridge.write(json);
+    await _db.setMeta('lastWrittenJson', json);
+    if (lockScreen) await _lock.refresh();
+  }
+
+  /// If the shared snapshot differs from what the app last wrote, a widget or
+  /// lock-screen action changed it. Native layers only toggle `isDone` and
+  /// `currentPage`, so only those are merged back into SQLite.
+  Future<void> _reconcile() async {
+    final raw = await _bridge.read();
+    final last = await _db.getMeta('lastWrittenJson');
+    if (raw == null || raw == last) return;
+    final snap = WidgetSyncBridge.parse(raw);
+    if (snap == null) {
+      // Unreadable, e.g. cut short by a native write that was killed. SQLite is
+      // the source of truth, so drop it and write a fresh snapshot right away.
+      await _rebuildSnapshot();
+      return;
+    }
+
+    final local = {for (final t in await _db.tasks()) t.id: t};
+    final changed = <Task>[];
+    for (final s in snap.tasks) {
+      final l = local[s.id];
+      if (l != null && WidgetSyncBridge.nativeWins(l, s)) {
+        changed.add(l.copyWith(
+            isDone: s.isDone, revision: s.revision, updatedAtMs: s.updatedAtMs));
+      }
+    }
+    await _db.transaction((txn) async {
+      if (changed.isNotEmpty) await txn.saveTasks(changed, keepStamps: true);
+      await txn.setMeta('currentPage', '${snap.currentPage}');
+      await txn.setMeta('lastWrittenJson', raw);
+    });
+    for (final t in changed) {
+      await _syncReminder(t);
+    }
+  }
+
+  // ------------------------------------------------------------- daily reset
+
+  String _dayKey(DateTime now, int hour) {
+    // Wall-clock fields (the constructor normalises a negative hour), so a
+    // daylight-saving change can't move the boundary by an hour.
+    final s = DateTime(now.year, now.month, now.day, now.hour - hour);
+    return '${s.year}-${s.month.toString().padLeft(2, '0')}-'
+        '${s.day.toString().padLeft(2, '0')}';
+  }
+
+  /// Tasks whose list no longer exists (e.g. a partial restore) would be
+  /// invisible everywhere, so they move back to Tasks.
+  Future<void> _healOrphans() async {
+    final ids = {for (final c in await _db.categories()) c.id};
+    if (!ids.contains('tasks')) return;
+    final fixed = [
+      for (final t in await _db.tasks())
+        if (!ids.contains(t.categoryId)) t.copyWith(categoryId: 'tasks'),
+    ];
+    if (fixed.isNotEmpty) await _db.saveTasks(fixed);
+  }
+
+  /// Every list can have its own reset hour. After that hour, finished tasks in
+  /// the list become unfinished again. Unfinished tasks are never deleted: with
+  /// the list's carry-over on they stay, with it off they move to Tasks.
+  Future<void> _dailyReset() async {
+    final now = _now();
+    // One transaction: the "reset done" marker and the task changes it stands
+    // for are saved together or not at all.
+    await _db.transaction((txn) async {
+      Map<String, Task>? byId; // loaded once, and only if some list resets
+      for (final c in await txn.categories()) {
+        final hour = c.resetHour;
+        if (hour == null) continue;
+        final key = _dayKey(now, hour);
+        final metaKey = 'lastReset_${c.id}';
+        final last = await txn.getMeta(metaKey);
+        if (last != null && key.compareTo(last) <= 0) continue;
+        await txn.setMeta(metaKey, key);
+        if (last == null) continue;
+
+        byId ??= {for (final t in await txn.tasks()) t.id: t};
+        final changed = <Task>[];
+        for (final t in byId.values) {
+          if (t.categoryId != c.id) continue;
+          if (t.isDone) {
+            changed.add(t.copyWith(isDone: false));
+          } else if (!c.carryOver && c.id != 'tasks') {
+            changed.add(t.copyWith(categoryId: 'tasks'));
+          }
+        }
+        if (changed.isNotEmpty) {
+          await txn.saveTasks(changed);
+          for (final t in changed) {
+            byId[t.id] = t; // keep the cache current for later lists
+          }
+        }
+      }
+    });
+  }
+
+  // --------------------------------------------------------------- mutations
+
+  /// Tail of the mutation queue. Every mutation runs through it, strictly one
+  /// at a time, so two taps can never interleave at an `await`.
+  Future<void> _pending = Future<void>.value();
+
+  Future<void> _apply(Future<void> Function() work) {
+    final run = _pending.then((_) => _applyNow(work));
+    // The tail never carries an error: one failed mutation must not block the
+    // ones queued behind it. The caller still gets its own error through `run`.
+    _pending = run.catchError((Object e, StackTrace st) {
+      _report('mutation', e, st);
+    });
+    return run;
+  }
+
+  Future<void> _applyNow(Future<void> Function() work) async {
+    // A widget or lock-screen tap may have changed the shared snapshot since
+    // the app last wrote it. Merge that first so this write can't undo it.
+    await _reconcile();
+    await _reload();
+    await work();
+    // A native tap that landed while the work ran is merged before this
+    // snapshot is written, so publishing can't overwrite it.
+    await _reconcile();
+    await _reload();
+    notifyListeners();
+    await _publish();
+  }
+
+  int _lastStamp = 0;
+
+  /// Strictly increasing microsecond stamp for ids and creation times, so two
+  /// rows never share one even with a coarse or frozen clock.
+  int _stamp() {
+    var us = _now().microsecondsSinceEpoch;
+    if (us <= _lastStamp) us = _lastStamp + 1;
+    return _lastStamp = us;
+  }
+
+  /// Keeps the native alarm in step with the task: only open tasks with a
+  /// future reminder are scheduled.
+  Future<void> _syncReminder(Task t) async {
+    final at = t.reminderAt;
+    if (at != null && !t.isDone && at.isAfter(_now())) {
+      await _reminders.schedule(
+          t.id, at, ReminderBridge.textFor(t.title, hide: hideTaskTitles));
+    } else {
+      await _reminders.cancel(t.id);
+    }
+  }
+
+  Future<void> toggleTask(String id) => _apply(() async {
+        final ti = tasks.indexWhere((t) => t.id == id);
+        if (ti < 0) return;
+        final t = tasks[ti];
+        final updated = t.copyWith(isDone: !t.isDone);
+        await _db.saveTasks([updated]);
+        await _syncReminder(updated);
+      });
+
+  Future<void> addTask({
+    required String title,
+    required String categoryId,
+    bool important = false,
+    DateTime? due,
+    DateTime? reminderAt,
+    String? tag,
+  }) {
+    // Taken when the tap happens, not when the queue gets to it, so a slow
+    // write can't stretch the window between two taps.
+    final submitted = _now();
+    final key = [
+      categoryId,
+      title.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase(),
+      important,
+      due?.millisecondsSinceEpoch,
+      reminderAt?.millisecondsSinceEpoch,
+      tag,
+    ].join('|');
+    return _apply(() async {
+        final prev = _lastAddAt;
+        if (prev != null &&
+            key == _lastAddKey &&
+            submitted.difference(prev).abs() < _duplicateWindow) {
+          return; // the same task submitted again by a double tap
+        }
+        final stamp = _stamp();
+        final now = DateTime.fromMicrosecondsSinceEpoch(stamp, isUtc: true);
+        final task = Task(
+          id: 't_$stamp',
+          title: title,
+          categoryId: categoryId,
+          createdAt: now,
+          isImportant: important || categoryId == 'important',
+          hasDate: due != null,
+          hasReminder: reminderAt != null,
+          tagLabel: tag,
+          dueDate: due,
+          reminderAt: reminderAt,
+        );
+        await _db.saveTasks([task]);
+        _lastAddAt = submitted;
+        _lastAddKey = key;
+        await _syncReminder(task);
+      });
+  }
+
+  DateTime? _lastAddAt;
+  String? _lastAddKey;
+  static const _duplicateWindow = Duration(seconds: 1);
+
+  Future<void> updateTask(
+    String id, {
+    required String title,
+    required String categoryId,
+    bool important = false,
+    DateTime? due,
+    DateTime? reminderAt,
+    String? tag,
+  }) =>
+      _apply(() async {
+        final ti = tasks.indexWhere((t) => t.id == id);
+        if (ti < 0) return;
+        final t = tasks[ti];
+        final updated = t.copyWith(
+          title: title,
+          categoryId: categoryId,
+          isImportant: important || categoryId == 'important',
+          tagLabel: tag,
+          clearTag: tag == null,
+          dueDate: due,
+          clearDue: due == null,
+          reminderAt: reminderAt,
+          clearReminder: reminderAt == null,
+        );
+        await _db.saveTasks([updated]);
+        await _syncReminder(updated);
+      });
+
+  /// Removes the row from memory first: a swiped Dismissible must leave the
+  /// tree on the next frame, before the database round trip finishes.
+  Future<void> deleteTask(String id) async {
+    tasks = tasks.where((t) => t.id != id).toList();
+    notifyListeners();
+    await _reminders.cancel(id);
+    await _apply(() => _db.deleteTask(id));
+  }
+
+  Future<void> clearCompleted() => _apply(() => _db.deleteDoneTasks());
+
+  Future<void> toggleCollapsed(String categoryId) => _apply(() async {
+        final ci = categories.indexWhere((c) => c.id == categoryId);
+        if (ci < 0) return;
+        final c = categories[ci];
+        await _db.saveCategories([c.copyWith(isCollapsed: !c.isCollapsed)]);
+      });
+
+  Future<void> addCategory(String title) => _apply(() async {
+        final now = _stamp();
+        await _db.saveCategories([
+          Category(
+            id: 'c_$now',
+            title: title.trim().isEmpty ? 'New list' : title.trim().characters.take(30).toString(),
+            sortOrder: categories.length,
+            iconId: 'folder',
+          ),
+        ]);
+      });
+
+  Future<void> reorderCategories(int oldIndex, int newIndex) =>
+      _apply(() async {
+        if (newIndex > oldIndex) newIndex -= 1;
+        final list = [...categories];
+        list.insert(newIndex, list.removeAt(oldIndex));
+        await _db.saveCategories([
+          for (var i = 0; i < list.length; i++) list[i].copyWith(sortOrder: i),
+        ]);
+      });
+
+  /// Built-in categories are protected. Tasks of a deleted custom category move to Tasks.
+  Future<void> deleteCategory(String id) => _apply(() async {
+        final ci = categories.indexWhere((c) => c.id == id);
+        if (ci < 0) return;
+        final c = categories[ci];
+        if (c.isSystemDefault) return;
+        final moved = [
+          for (final t in tasks.where((t) => t.categoryId == id))
+            t.copyWith(categoryId: 'tasks'),
+        ];
+        final rest = [...categories.where((x) => x.id != id)];
+        // Move the tasks, drop the list and renumber the rest as one unit.
+        await _db.transaction((txn) async {
+          if (moved.isNotEmpty) await txn.saveTasks(moved);
+          await txn.deleteCategory(id);
+          await txn.saveCategories([
+            for (var i = 0; i < rest.length; i++) rest[i].copyWith(sortOrder: i),
+          ]);
+        });
+      });
+
+  /// Saves everything the list editor can change. `resetHour == null` turns the
+  /// reset off; `colorId == null` clears the colour.
+  Future<void> updateList(
+    String id, {
+    required String title,
+    String? iconId,
+    String? colorId,
+    int? resetHour,
+    bool carryOver = true,
+  }) =>
+      _apply(() async {
+        if (resetHour != null && (resetHour < 0 || resetHour > 23)) return;
+        final ci = categories.indexWhere((c) => c.id == id);
+        if (ci < 0) return;
+        final c = categories[ci];
+        final name = title.trim().isEmpty ? c.title : title.trim();
+        await _db.transaction((txn) async {
+        await txn.saveCategories([
+          Category(
+            id: c.id,
+            title: name.characters.take(30).toString(),
+            sortOrder: c.sortOrder,
+            isCollapsed: c.isCollapsed,
+            isSystemDefault: c.isSystemDefault,
+            iconId: listIcons.containsKey(iconId) ? iconId : c.iconId,
+            colorId: swatches.any((s) => s.id == colorId) ? colorId : null,
+            resetHour: resetHour,
+            carryOver: carryOver,
+          ),
+        ]);
+        if (resetHour != null && resetHour != c.resetHour) {
+          // Count from now, so enabling or moving a reset can't fire one immediately.
+          await txn.setMeta('lastReset_$id', _dayKey(_now(), resetHour));
+        }
+        });
+      });
+
+  Future<void> setAccent(String id) async {
+    if (!swatches.any((s) => s.id == id)) return;
+    accentId = id;
+    await _db.setMeta('accent', id);
+    notifyListeners();
+  }
+
+  Future<void> setText(String key, String value) async {
+    final def = _textDefaults[key];
+    if (def == null) return;
+    var v = value.trim();
+    if (v.isEmpty) v = def;
+    v = v.characters.take(40).toString();
+    await _db.setMeta('text_$key', v);
+    _applyText(key, v);
+    notifyListeners();
+    if (key == 'appTitle') await _publish();
+  }
+
+  Future<void> resetTexts() async {
+    for (final e in _textDefaults.entries) {
+      await _db.setMeta('text_${e.key}', e.value);
+      _applyText(e.key, e.value);
+    }
+    notifyListeners();
+    await _publish();
+  }
+
+  Future<void> setThemeMode(String mode) async {
+    if (mode != 'system' && mode != 'light' && mode != 'dark') return;
+    themeMode = mode;
+    await _db.setMeta('themeMode', mode);
+    notifyListeners();
+  }
+
+  /// Turns title hiding on or off. Runs in the mutation queue, so the shared
+  /// snapshot is republished afterwards, and every pending reminder is
+  /// scheduled again with the text that now applies.
+  Future<void> setHideTaskTitles(bool value) {
+    if (value == hideTaskTitles) return Future<void>.value();
+    return _apply(() async {
+      await _db.setMeta('hideTaskTitles', value ? '1' : '0');
+      hideTaskTitles = value;
+      for (final t in tasks) {
+        if (t.reminderAt != null) await _syncReminder(t);
+      }
+    });
+  }
+
+  Future<void> setLockScreen(bool value) async {
+    lockScreen = value;
+    await _db.setMeta('lockScreen', value ? '1' : '0');
+    notifyListeners();
+    if (value) {
+      await _lock.start();
+    } else {
+      await _lock.stop();
+    }
+  }
+
+  // -------------------------------------------------------------------- seed
+
+  Future<void> _seed() => _db.transaction((txn) async {
+    await txn.saveCategories(const [
+      Category(
+          id: 'important',
+          title: 'Important Tasks',
+          sortOrder: 0,
+          isSystemDefault: true,
+          iconId: 'star'),
+      Category(
+          id: 'daily',
+          title: 'Daily Tasks',
+          sortOrder: 1,
+          isSystemDefault: true,
+          iconId: 'sun',
+          resetHour: 6),
+      Category(
+          id: 'tasks',
+          title: 'Tasks',
+          sortOrder: 2,
+          isSystemDefault: true,
+          iconId: 'list'),
+    ]);
+    final base = _now().toUtc();
+    var n = 0;
+    Task t(String title, String cat,
+        {bool important = false, DateTime? due, String? tag}) {
+      n++;
+      return Task(
+        id: 't_seed_$n',
+        title: title,
+        categoryId: cat,
+        createdAt: base.add(Duration(seconds: n)),
+        isImportant: important,
+        hasDate: due != null,
+        dueDate: due,
+        tagLabel: tag,
+      );
+    }
+
+    await txn.saveTasks([
+      t('Submit project proposal', 'important',
+          important: true, due: base.add(const Duration(days: 1))),
+      t('Call the dentist', 'important', important: true),
+      t('Drink 2 liters of water', 'daily'),
+      t('Morning stretch', 'daily'),
+      t('Read 20 pages', 'daily'),
+      t("Review tomorrow's plan", 'daily'),
+      t('Buy groceries', 'tasks', tag: 'Home'),
+      t('Reply to pending emails', 'tasks'),
+      t('Book flight tickets', 'tasks', due: base.add(const Duration(days: 3))),
+      t('Pay electricity bill', 'tasks'),
+      t('Clean the desk', 'tasks', tag: 'Home'),
+    ]);
+    await txn.setMeta('seeded', '1');
+  });
+}
