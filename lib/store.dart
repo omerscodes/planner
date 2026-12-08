@@ -1,5 +1,5 @@
 import 'package:characters/characters.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' hide Category;
 
 import 'db.dart';
 import 'lock_screen.dart';
