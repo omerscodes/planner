@@ -149,6 +149,16 @@ object PlannerStorage {
         val raw = readSnapshot(ctx) ?: return null
         return try {
             val state = JSONObject(raw)
+            // A syntactically valid but incomplete snapshot must not be
+            // mistaken for an empty task list (e.g. by the reminder receiver).
+            val tasks = state.getJSONArray("tasks")
+            val categories = state.getJSONArray("categories")
+            for (i in 0 until tasks.length()) {
+                require(tasks.getJSONObject(i).optString("id").isNotBlank())
+            }
+            for (i in 0 until categories.length()) {
+                require(categories.getJSONObject(i).optString("id").isNotBlank())
+            }
             val actions = journal(ctx)
             val applied = state.optJSONArray("appliedNativeActions") ?: JSONArray()
             val accepted = (0 until applied.length()).map { applied.getString(it) }.toHashSet()

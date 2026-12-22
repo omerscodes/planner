@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# CI-only: intentionally installs and uninstalls on an isolated emulator.
+set -euo pipefail
+flutter_apk="$1"
+native_apks="$2"
+out="$3"
+mkdir -p "$out"
+trap 'adb logcat -d -t 2000 >"$out/logcat.txt" || true' EXIT
+wait_for_home() {
+  rm -f "$out/window.xml"
+  for attempt in $(seq 1 18); do
+    adb shell rm -f /sdcard/planner-window.xml
+    adb shell uiautomator dump /sdcard/planner-window.xml >/dev/null 2>&1 || true
+    adb pull /sdcard/planner-window.xml "$out/window.xml" >/dev/null 2>&1 || true
+    if grep -q 'Important Tasks' "$out/window.xml" 2>/dev/null &&
+       grep -q 'Daily Tasks' "$out/window.xml" 2>/dev/null &&
+       adb shell pidof com.planner.app >/dev/null; then
+      return 0
+    fi
+    sleep 2
+  done
+  adb exec-out screencap -p > "$out/launch-failed.png"
+  return 1
+}
+adb install "$flutter_apk"
+adb shell am start -W -n com.planner.app/.MainActivity
+wait_for_home
+adb exec-out screencap -p > "$out/first-launch.png"
+adb shell am force-stop com.planner.app
+adb shell am start -W -n com.planner.app/.MainActivity
+wait_for_home
+adb exec-out screencap -p > "$out/relaunch.png"
+adb uninstall com.planner.app
+adb install "$native_apks/target.apk"
+adb install "$native_apks/test.apk"
+adb shell am instrument -w -r com.planner.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/native-tests.txt"
+grep -Eq 'OK \([0-9]+ tests?\)' "$out/native-tests.txt"

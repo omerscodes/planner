@@ -88,6 +88,60 @@ jobs:
             ${{ runner.temp }}/planner_app/build/app/reports/androidTests/connected
           if-no-files-found: warn
 
+      - name: Collect matching native test APKs
+        run: |
+          outputs="$RUNNER_TEMP/planner_app/build/app/outputs/apk"
+          mkdir -p "$RUNNER_TEMP/native-apks"
+          cp "$outputs/debug/app-debug.apk" "$RUNNER_TEMP/native-apks/target.apk"
+          cp "$outputs/androidTest/debug/app-debug-androidTest.apk" "$RUNNER_TEMP/native-apks/test.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: planner-native-test-apks
+          path: ${{ runner.temp }}/native-apks
+          if-no-files-found: error
+
+  android-compat:
+    needs: flutter
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: planner-debug-apk
+          path: ${{ runner.temp }}/compat-app
+      - uses: actions/download-artifact@v4
+        with:
+          name: planner-native-test-apks
+          path: ${{ runner.temp }}/compat-native
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Launch, restart and native integration tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: bash tool/android_compat_test.sh "$RUNNER_TEMP/compat-app/app-debug.apk" "$RUNNER_TEMP/compat-native" "$RUNNER_TEMP/compat-qa"
+
+      - name: Upload compatibility evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: planner-android-api-${{ matrix.api }}-qa
+          path: ${{ runner.temp }}/compat-qa
+          if-no-files-found: warn
+
   swift-shared:
     runs-on: macos-latest
     timeout-minutes: 15

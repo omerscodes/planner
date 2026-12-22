@@ -179,6 +179,34 @@ def native_journal():
     node = ET.fromstring(raw).find("./string[@name='actions']")
     return json.loads(node.text) if node is not None and node.text else []
 
+def snapshot_state():
+    raw = adb("shell", "run-as", PACKAGE, "cat",
+              "shared_prefs/HomeWidgetPreferences.xml").stdout
+    node = ET.fromstring(raw).find("./string[@name='planner_state_json']")
+    return json.loads(node.text)
+
+def verify_reconciled(action, timeout=20):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        state = snapshot_state()
+        task = next((t for t in state["tasks"] if t["id"] == action["taskId"]), None)
+        if task and task["isDone"] == action["done"] and not any(
+                a["id"] == action["id"] for a in native_journal()):
+            return
+        time.sleep(.4)
+    raise RuntimeError("Native action was not reconciled into app snapshot")
+
+def kill_background_process():
+    # am kill models process reclamation, unlike force-stop which deliberately
+    # disables background triggers and is not representative of normal use.
+    adb("shell", "am", "kill", PACKAGE)
+    end = time.monotonic() + 8
+    while time.monotonic() < end:
+        if not adb("shell", "pidof", PACKAGE, check=False).stdout.strip():
+            return
+        time.sleep(.3)
+    raise RuntimeError("Could not verify that Planner's background process died")
+
 def wait_action(before, kind, task_id=None, timeout=10):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -435,9 +463,17 @@ def launcher_widget_preview(verify=False):
                 if placed(root):
                     shot("home-screen-widget")
                     if verify:
+                        kill_background_process()
                         a = tap_action(root, "txt1", "done", "t_seed_1")
                         if a.get("done") is not True:
                             raise RuntimeError("Widget task not completed")
+                        # Open the app only AFTER the widget action is durable.
+                        adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+                        wait_for("Important Tasks", "Daily Tasks")
+                        verify_reconciled(a)
+                        (OUT/"process-death-recovery.txt").write_text(
+                            "Background process absent; launcher tap persisted and was reconciled on app launch.\n")
+                        adb("shell", "input", "keyevent", "KEYCODE_HOME")
                         root = wait_for("Submit project proposal")
                         a = tap_action(root, "chk1", "done", "t_seed_1")
                         if a.get("done") is not False:

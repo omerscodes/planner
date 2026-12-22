@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -19,11 +20,15 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.rules.TestRule
+import org.junit.rules.RuleChain
 
 /** Real framework tests on isolated CI-emulator data, NEVER on a personal device. */
 @RunWith(AndroidJUnit4::class)
 class PlannerAndroidTest {
-    @get:Rule val permission = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
+    @get:Rule val permission: TestRule = if (Build.VERSION.SDK_INT >= 33)
+        GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
+    else RuleChain.emptyRuleChain()
     private val ctx get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val snapshot get() = ctx.getSharedPreferences("HomeWidgetPreferences", Context.MODE_PRIVATE)
     private val journal get() = ctx.getSharedPreferences("planner_native_journal", Context.MODE_PRIVATE)
@@ -251,12 +256,12 @@ class PlannerAndroidTest {
         assertNull(notice(tag = "t0"))
     }
 
-    @Test fun completedDeletedAndMissingSnapshotSuppressReminders() {
+    @Test fun completedDeletedAndExpiredRemindersAreSuppressed() {
         val state = fixture()
         task(state).put("isDone", true)
         publish(state)
-        fun due(id: String) {
-            reminders.edit().putString(id, JSONObject().put("at", 1)
+        fun due(id: String, at: Long = System.currentTimeMillis() - 1000) {
+            reminders.edit().putString(id, JSONObject().put("at", at)
                 .put("token", "due").put("title", "sample").toString()).commit()
             ReminderScheduler.fire(ctx, id, "due")
             assertFalse(reminders.contains(id))
@@ -265,7 +270,7 @@ class PlannerAndroidTest {
         due("t0")
         due("deleted")
         snapshot.edit().remove(key).commit()
-        due("t1")
+        due("t1", 1)
     }
 
     @Test fun damagedSnapshotDoesNotConsumeRecentDueReminder() {
@@ -273,6 +278,10 @@ class PlannerAndroidTest {
             .put("token", "due").put("title", "sample")
         reminders.edit().putString("t0", record.toString()).commit()
         snapshot.edit().remove(key).commit()
+        ReminderScheduler.fire(ctx, "t0", "due")
+        assertTrue(reminders.contains("t0"))
+        assertNull(notice(tag = "t0"))
+        publish(JSONObject()) // Valid JSON, invalid Planner state.
         ReminderScheduler.fire(ctx, "t0", "due")
         assertTrue(reminders.contains("t0"))
         assertNull(notice(tag = "t0"))
@@ -291,6 +300,21 @@ class PlannerAndroidTest {
         assertEquals(first, token("t0"))
         ReminderScheduler.reconcile(ctx, emptyList())
         assertEquals(0, ReminderScheduler.count(ctx))
+    }
+
+    @Test fun interruptedArmIsRepairedWithSameTokenAndTrigger() {
+        val at = System.currentTimeMillis() + 360000
+        val record = JSONObject().put("at", at).put("title", "sample")
+            .put("token", "interrupted").put("armed", false).put("triggerAt", at)
+        assertTrue(reminders.edit().putString("t0", record.toString()).commit())
+        val plan = listOf(mapOf<String, Any>("id" to "t0", "at" to at, "title" to "sample"))
+        ReminderScheduler.reconcile(ctx, plan)
+        val repaired = JSONObject(reminders.getString("t0", null)!!)
+        assertTrue(repaired.getBoolean("armed"))
+        assertEquals("interrupted", repaired.getString("token"))
+        assertEquals(at, repaired.getLong("triggerAt"))
+        ReminderScheduler.reconcile(ctx, plan)
+        assertEquals(repaired.toString(), reminders.getString("t0", null))
     }
 
     @Test fun bootAndClockChangeRestoreFutureReminder() {

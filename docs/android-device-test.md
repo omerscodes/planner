@@ -11,6 +11,10 @@ Phase 3A uses durable Android snapshot commits before journal acknowledgment; ta
 3. Alternatively, install with Android SDK platform-tools on a computer via `adb install -r app-debug.apk`. If an existing app has a different signing key, installation may fail. Do not uninstall or clear data to fix this until you have preserved any important data.
 4. Launch Planner. Record the phone model, Android version, build/run ID and whether notification permission is granted. Use sample tasks, not sensitive tasks.
 
+## Phase 3B automated coverage
+
+Build 1.0.0+3 adds two-phase reminder registration and recovery for interrupted alarm scheduling, bounded retry for disabled notification channels and incomplete snapshots, and a native regression test. The CI matrix targets Android 11 (API 30), Android 14 (API 34), and Android 15 (API 35), running launch/relaunch and native tests on isolated emulators. The screen-capture verification also checks a real launcher interaction after Android kills the background app process; reopening the app must reconcile the durable action and acknowledge it. The matrix and new screenshots are test plans until their corresponding CI jobs succeed. No change is made to the visual design.
+
 ## Required checks
 
 | ID | Action | Expected result |
@@ -27,6 +31,7 @@ Phase 3A uses durable Android snapshot commits before journal acknowledgment; ta
 | L04 | Block Planner notifications in system settings, reopen diagnostics, then re-enable and return | Diagnostics shows blocked status; card reappears after allowing and reopening. |
 | R01 | Schedule sample reminder 5–10 min ahead and leave app | One notification around due time; inexact scheduling can be delayed by Android. |
 | R02 | Edit reminder to later time, or delete/complete task before due; keep screen off | No obsolete notification; current reminder only. |
+| R04 | Disable only the Task reminders notification channel, schedule a near-future reminder, then re-enable it | No alert while blocked; recent pending reminder can retry after re-enabling (inexact timing). |
 | R03 | Schedule a reminder far enough ahead, reboot, unlock, wait | Pending future reminder restored; Android may delay it. |
 | D01 | Create custom list with reset at next local hour, mark one task done and leave one open; test carry-over on/off | When app/widget refreshes after boundary, completed resets once; incomplete remains or moves to Tasks per setting. |
 | D02 | Repeat across normal midnight or a time-zone change; avoid changing clock if phone needs correct time | No duplicate resets; new local schedule respected. Reminders retain scheduled instant. |

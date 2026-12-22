@@ -1,6 +1,5 @@
 package com.planner.app
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -8,12 +7,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.util.UUID
 
@@ -49,12 +45,26 @@ object ReminderScheduler {
         )
     }
 
+    private fun persist(ctx: Context, id: String, record: JSONObject) {
+        check(prefs(ctx).edit().putString(id, record.toString()).commit())
+    }
+
+    // Two-phase arm: a process killed between writing the record and installing
+    // its alarm leaves a recoverable marker. Re-arming the same PendingIntent
+    // replaces it rather than creating a second alarm.
+    private fun arm(ctx: Context, id: String, record: JSONObject, trigger: Long) {
+        record.put("armed", false).put("triggerAt", trigger)
+        persist(ctx, id, record)
+        setAlarm(ctx, id, trigger, record.getString("token"))
+        record.put("armed", true)
+        persist(ctx, id, record)
+    }
+
     @Synchronized
     fun schedule(ctx: Context, id: String, atMillis: Long, title: String) {
         val token = UUID.randomUUID().toString()
         val saved = JSONObject().put("at", atMillis).put("title", title).put("token", token)
-        check(prefs(ctx).edit().putString(id, saved.toString()).commit())
-        setAlarm(ctx, id, atMillis, token)
+        arm(ctx, id, saved, atMillis)
     }
 
     fun dismissPosted(ctx: Context, id: String) {
@@ -87,14 +97,24 @@ object ReminderScheduler {
                 prefs(ctx).getString(id, null)?.let { JSONObject(it) }
             } catch (_: Exception) { null }
             if (saved != null && saved.optLong("at") == at && saved.optString("title") == title &&
-                saved.optString("token").isNotEmpty()) continue
+                saved.optString("token").isNotEmpty()) {
+                if (now - at > MAX_LATE_MS) cancel(ctx, id)
+                else if (!saved.optBoolean("armed", false)) {
+                    // Also repairs records from versions predating the marker.
+                    arm(ctx, id, saved, maxOf(now, saved.optLong("triggerAt", at)))
+                }
+                continue
+            }
             if (at > now) schedule(ctx, id, at, title)
             else if (saved != null && saved.optLong("at") == at) {
                 // Privacy changes must redact a pending overdue reminder too.
                 val token = saved.optString("token")
                 if (token.isNotEmpty()) {
                     saved.put("title", title)
-                    check(prefs(ctx).edit().putString(id, saved.toString()).commit())
+                    if (now - at > MAX_LATE_MS) cancel(ctx, id)
+                    else if (!saved.optBoolean("armed", false)) {
+                        arm(ctx, id, saved, maxOf(now, saved.optLong("triggerAt", at)))
+                    } else persist(ctx, id, saved)
                 } else cancel(ctx, id)
             } else if (prefs(ctx).contains(id)) cancel(ctx, id)
         }
@@ -144,9 +164,13 @@ object ReminderScheduler {
             cancel(ctx, id)
             return
         }
+        // The one-shot alarm has been delivered; a crash before consuming or
+        // re-arming it must leave an outstanding record that reconcile repairs.
+        saved.put("armed", false).put("triggerAt", now)
+        persist(ctx, id, saved)
         val state = PlannerStorage.load(ctx)
         if (state == null) {
-            setAlarm(ctx, id, now + RETRY_MS, token)
+            arm(ctx, id, saved, now + RETRY_MS)
             return
         }
         val task = activeTask(state, id)
@@ -154,16 +178,16 @@ object ReminderScheduler {
             cancel(ctx, id)
             return
         }
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        val manager = ctx.getSystemService(NotificationManager::class.java)
+        val channel = NotificationChannel(CHANNEL_ID, "Task reminders", NotificationManager.IMPORTANCE_DEFAULT)
+        manager.createNotificationChannel(channel)
+        if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled() ||
+            manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
         ) {
-            // No alerts while permission is denied. Retain the due record for
-            // a bounded retry if the user subsequently enables notifications.
-            setAlarm(ctx, id, now + RETRY_MS, token)
+            // Retain a due reminder if the app OR its reminder channel is blocked.
+            arm(ctx, id, saved, now + RETRY_MS)
             return
         }
-        val channel = NotificationChannel(CHANNEL_ID, "Task reminders", NotificationManager.IMPORTANCE_DEFAULT)
-        ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         val open = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.let {
             PendingIntent.getActivity(ctx, 2, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
