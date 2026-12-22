@@ -98,19 +98,140 @@ def completed_screen():
     tap_text(root, "Completed Tasks")
     wait_for("Submit project proposal", "Clear non-recurring")
 
-screens = [
-    ("home", lambda: start_home()),
-    ("settings", lambda: (tap(right_icon(start_home(), top=True)), wait_for("Settings", "Accent colour"))),
-    ("add-task", lambda: (tap(right_icon(start_home(), top=False)), wait_for("New task", "Tag (optional)"))),
-    ("completed", completed_screen),
-]
-for name, navigate in screens:
+def enable_lock_card():
+    # Only a disposable CI emulator is used; no personal data or permissions.
+    adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+    root = start_home()
+    tap(right_icon(root, top=True))
+    root = wait_for("Settings", "Accent colour")
+    for _ in range(12):
+        matches = [n for n in root.iter("node")
+                   if "Lock Screen card" in label(n) and "Android notification settings" not in label(n)]
+        if matches:
+            print("Lock card setting:", [label(n) for n in matches], flush=True)
+            chosen = next((n for n in matches if n.get("clickable") == "true"), matches[0])
+            tap(chosen)
+            break
+        w=max(bounds(n)[2] for n in root.iter("node"))
+        h=max(bounds(n)[3] for n in root.iter("node"))
+        adb("shell", "input", "swipe", str(w//2), str(int(h*.81)),
+            str(w//2), str(int(h*.24)), "450")
+        time.sleep(.55)
+        root=hierarchy()
+    else:
+        raise RuntimeError("Lock Screen card switch not found")
+    end=time.monotonic()+25
+    while time.monotonic()<end:
+        prefs=adb("shell","run-as",PACKAGE,"cat","shared_prefs/planner_lock.xml",check=False).stdout.decode(errors="replace")
+        dump=adb("shell","dumpsys","notification","--noredact").stdout.decode(errors="replace")
+        if 'name="enabled" value="true"' in prefs and "planner_lock_card" in dump and "4201" in dump:
+            (OUT/"lock-card-state.txt").write_text(prefs)
+            return
+        time.sleep(1)
+    raise RuntimeError("Switch did not produce the lock-screen notification")
+
+def systemui_root(*labels, timeout=35):
+    end=time.monotonic()+timeout
+    while time.monotonic()<end:
+        try:
+            root=hierarchy()
+            nodes=[n for n in root.iter("node") if n.get("package")=="com.android.systemui"]
+            strings=" ".join(label(n) for n in nodes)
+            if nodes and all(s in strings for s in labels):
+                return root
+        except (subprocess.CalledProcessError, ET.ParseError):
+            pass
+        time.sleep(.5)
+    raise RuntimeError("System UI did not expose: "+", ".join(labels))
+
+def expand_card(root):
+    ui=[n for n in root.iter("node") if n.get("package")=="com.android.systemui"]
+    if any("Submit project proposal" in label(n) for n in ui):
+        return root
+    candidates=[n for n in ui if ("expand_button" in n.get("resource-id","")
+                                or "expand notification" in label(n).lower()
+                                or label(n).lower()=="expand") and bounds(n)[2]>bounds(n)[0]]
+    # Choose the notification's expand affordance, not a generic quick-settings control.
+    for n in candidates:
+        if "notification" in label(n).lower() or "expand_button" in n.get("resource-id",""):
+            tap(n)
+            try:
+                return systemui_root("Submit project proposal",timeout=6)
+            except RuntimeError:
+                pass
+    # Fallback: drag down on the Planner notification's own summary.
+    root=systemui_root("Planner")
+    nodes=[n for n in root.iter("node") if n.get("package")=="com.android.systemui"
+           and ("of 11 done" in label(n) or "Planner"==label(n))]
+    if nodes:
+        a,b,c,d=bounds(nodes[-1])
+        h=max(bounds(n)[3] for n in root.iter("node"))
+        x=(a+c)//2; y=(b+d)//2
+        adb("shell","input","swipe",str(x),str(y),str(x),str(min(h-15,y+int(h*.25))),"500")
+    return systemui_root("Submit project proposal",timeout=12)
+
+def lock_preview():
+    enable_lock_card()
+    adb("shell","input","keyevent","KEYCODE_HOME")
+    adb("shell","cmd","statusbar","expand-notifications")
+    root=systemui_root("Planner")
+    (OUT/"shade-before.xml").write_bytes(ET.tostring(root))
+    shot("notification-summary")
     try:
-        navigate()
-        shot(name)
+        root=expand_card(root)
+        (OUT/"shade-expanded.xml").write_bytes(ET.tostring(root))
+        shot("notification-expanded")
     except Exception as e:
-        print("Could not capture", name, ":", e, file=sys.stderr, flush=True)
-        # Preserve evidence for other screens, rather than losing all images.
-        (OUT / (name + "-error.txt")).write_text(str(e))
-if not (OUT / "home.png").exists():
-    raise SystemExit("No home screenshot captured")
+        (OUT/"notification-expanded-error.txt").write_text(str(e))
+    adb("shell","cmd","statusbar","collapse")
+    # Opt into lock-screen content in a disposable emulator and set a test PIN,
+    # so the next screenshot is genuine secure-keyguard System UI.
+    for key in ("lock_screen_show_notifications","lock_screen_allow_private_notifications",
+                "lock_screen_show_silent_notifications"):
+        adb("shell","settings","put","secure",key,"1")
+    pin=adb("shell","locksettings","set-pin","2468",check=False)
+    (OUT/"pin-setup.txt").write_bytes(pin.stdout+pin.stderr)
+    adb("shell","input","keyevent","KEYCODE_SLEEP")
+    time.sleep(3)
+    adb("shell","input","keyevent","KEYCODE_WAKEUP")
+    time.sleep(2)
+    policy=adb("shell","dumpsys","window","policy").stdout
+    trust=adb("shell","dumpsys","trust").stdout
+    (OUT/"lockscreen-policy.txt").write_bytes(policy)
+    (OUT/"lockscreen-trust.txt").write_bytes(trust)
+    root=systemui_root(timeout=15)
+    (OUT/"lockscreen.xml").write_bytes(ET.tostring(root))
+    shot("lockscreen")
+    if any("Planner" in label(n) for n in root.iter("node")):
+        try:
+            root=expand_card(root)
+            (OUT/"lockscreen-expanded.xml").write_bytes(ET.tostring(root))
+            shot("lockscreen-expanded")
+        except Exception as e:
+            (OUT/"lockscreen-expanded-error.txt").write_text(str(e))
+    else:
+        (OUT/"lockscreen-note.txt").write_text("No Planner text found on System UI keyguard; preserve actual unedited screenshot for diagnosis.")
+
+def app_previews():
+    screens = [
+        ("home", lambda: start_home()),
+        ("settings", lambda: (tap(right_icon(start_home(), top=True)), wait_for("Settings", "Accent colour"))),
+        ("add-task", lambda: (tap(right_icon(start_home(), top=False)), wait_for("New task", "Tag (optional)"))),
+        ("completed", completed_screen),
+    ]
+    for name, navigate in screens:
+        try:
+            navigate()
+            shot(name)
+        except Exception as e:
+            print("Could not capture", name, ":", e, file=sys.stderr, flush=True)
+            (OUT / (name + "-error.txt")).write_text(str(e))
+    if not (OUT / "home.png").exists():
+        raise SystemExit("No home screenshot captured")
+
+if __name__ == "__main__":
+    mode = sys.argv[2] if len(sys.argv) > 2 else "app"
+    if mode in ("app", "all"):
+        app_previews()
+    if mode in ("lock", "all"):
+        lock_preview()

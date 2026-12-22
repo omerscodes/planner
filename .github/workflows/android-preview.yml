@@ -13,6 +13,15 @@ on:
         description: 'Optional CI run ID containing planner-debug-apk'
         required: false
         type: string
+      capture_mode:
+        description: 'Capture lock-screen, in-app screens, or both'
+        required: false
+        default: lock
+        type: choice
+        options:
+          - lock
+          - app
+          - all
 
 permissions:
   contents: read
@@ -54,6 +63,8 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Capture running Android app
+        env:
+          CAPTURE_MODE: ${{ inputs.capture_mode || 'lock' }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -61,7 +72,7 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-boot-timeout: 600
-          script: adb install "$RUNNER_TEMP/planner-preview-apk/app-debug.apk" && python3 "$GITHUB_WORKSPACE/tool/android_preview.py" "$RUNNER_TEMP/planner-screenshots"
+          script: adb install "$RUNNER_TEMP/planner-preview-apk/app-debug.apk" && python3 "$GITHUB_WORKSPACE/tool/android_preview.py" "$RUNNER_TEMP/planner-screenshots" "$CAPTURE_MODE"
 
       - uses: actions/upload-artifact@v4
         if: always()
