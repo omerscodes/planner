@@ -215,8 +215,15 @@ def lock_preview():
 def launcher_widget_preview():
     """Place the real Planner AppWidget using Android's launcher UI."""
     start_home()  # seed app state before the launcher binds the widget
+    # Freshly installed APKs can be missing from the launcher's cached picker.
+    # Restart only the disposable emulator's own launcher, preserving its data.
+    launcher=adb("shell","cmd","package","resolve-activity","--brief","-a","android.intent.action.MAIN","-c","android.intent.category.HOME").stdout.decode().strip().splitlines()[-1].split("/")[0]
+    (OUT/"provider-before.txt").write_bytes(adb("shell","dumpsys","appwidget").stdout)
+    (OUT/"installed-receivers.txt").write_bytes(adb("shell","cmd","package","query-receivers","--brief","-a","android.appwidget.action.APPWIDGET_UPDATE").stdout)
+    if launcher in ("com.google.android.apps.nexuslauncher","com.android.launcher3"):
+        adb("shell","am","force-stop",launcher)
     adb("shell","input","keyevent","KEYCODE_HOME")
-    time.sleep(1.1)
+    time.sleep(3)
     root=hierarchy()
     (OUT/"launcher-before.xml").write_bytes(ET.tostring(root))
     w=max(bounds(n)[2] for n in root.iter("node"))
@@ -230,20 +237,45 @@ def launcher_widget_preview():
     def has(root, text):
         return any(text.lower() in label(n).lower() for n in root.iter("node"))
 
-    # Open the normal launcher widget picker by long-pressing empty wallpaper.
-    for x,y in [(w//2,int(h*.37)), (w//2,int(h*.5)), (w//4,int(h*.27))]:
+    # Prefer the contextual widget picker for the Planner app icon itself.
+    app_icon=next((n for n in root.iter("node") if label(n) in ("Planner","Planner Predicted app: Planner","Predicted app: Planner")),None)
+    direct_picker=False
+    if app_icon is not None:
+        a,b,c,d=bounds(app_icon)
+        x,y=(a+c)//2,(b+d)//2
         adb("shell","input","swipe",str(x),str(y),str(x),str(y),"1000")
         time.sleep(.7)
-        root=snapshot("launcher-menu")
-        if has(root,"Widgets"):
-            break
-        adb("shell","input","keyevent","KEYCODE_BACK")
-        adb("shell","input","keyevent","KEYCODE_HOME")
-    else:
-        raise RuntimeError("Launcher widget menu not exposed")
-    tap_text(root,"Widgets")
-    time.sleep(.9)
-    root=snapshot("widget-picker")
+        root=snapshot("app-shortcut-menu")
+        widget_shortcut=next((n for n in root.iter("node") if label(n).strip().lower() in ("widgets","widget")),None)
+        if widget_shortcut:
+            tap(widget_shortcut)
+            time.sleep(1)
+            root=snapshot("app-specific-widget-picker")
+            direct_picker=True
+        else:
+            adb("shell","input","keyevent","KEYCODE_BACK")
+            adb("shell","input","keyevent","KEYCODE_HOME")
+            time.sleep(.7)
+    if not direct_picker:
+        # Open normal picker by long-pressing empty wallpaper.
+        for x,y in [(w//2,int(h*.37)), (w//2,int(h*.5)), (w//4,int(h*.27))]:
+            adb("shell","input","swipe",str(x),str(y),str(x),str(y),"1000")
+            time.sleep(.7)
+            root=snapshot("launcher-menu")
+            if has(root,"Widgets"):
+                break
+            adb("shell","input","keyevent","KEYCODE_BACK")
+            adb("shell","input","keyevent","KEYCODE_HOME")
+        else:
+            raise RuntimeError("Launcher widget menu not exposed")
+        tap_text(root,"Widgets")
+        time.sleep(.9)
+        root=snapshot("widget-picker")
+
+    def actual_planner(root):
+        return any("planner" in label(n).lower() and "EditText" not in n.get("class","")
+                   and "search" not in n.get("resource-id","").lower()
+                   for n in root.iter("node"))
 
     # Search where supported. Otherwise scroll the alphabetically sorted list.
     search=next((n for n in root.iter("node") if "EditText" in n.get("class","")
@@ -255,13 +287,20 @@ def launcher_widget_preview():
         adb("shell","input","text","Planner")
         time.sleep(.9)
         root=snapshot("widget-search")
-        if has(root,"Planner"):
+        if actual_planner(root):
             # Close the keyboard, not the picker, to provide room for widget previews.
             adb("shell","input","keyevent","KEYCODE_BACK")
             time.sleep(.6)
             root=snapshot("widget-search-results")
+    if has(root,"No widgets or shortcuts found"):
+        clear=next((n for n in root.iter("node") if "Clear text" in label(n)),None)
+        if clear:
+            tap(clear)
+            adb("shell","input","keyevent","KEYCODE_BACK")
+            time.sleep(.6)
+            root=snapshot("widget-picker-after-clear")
     for _ in range(18):
-        if has(root,"Planner"):
+        if actual_planner(root):
             break
         adb("shell","input","swipe",str(w//2),str(int(h*.80)),str(w//2),str(int(h*.26)),"450")
         time.sleep(.45)
@@ -275,14 +314,20 @@ def launcher_widget_preview():
         dump=adb("shell","dumpsys","appwidget").stdout.decode(errors="replace")
         (OUT/"appwidget-state.txt").write_text(dump)
         visible=any("Submit project proposal" in label(n) or "Call the dentist" in label(n)
-                    for n in root.iter("node") if n.get("package")!=PACKAGE)
+                    for n in root.iter("node"))
+        launcher_visible=any("launcher" in n.get("package","").lower() and
+            ("workspace" in n.get("resource-id","") or label(n)=="Home") for n in root.iter("node"))
         active=bool(re.search(r"host=.*(?:launcher|nexuslauncher)",dump,re.I)) and "com.planner.app" in dump
-        return visible and active
+        return visible and launcher_visible and active
 
     # Select Planner in the normal picker to expose its preview.
-    tap_text(root,"Planner")
-    time.sleep(.7)
-    root=snapshot("planner-widget-picker")
+    if not direct_picker:
+        candidate=next((n for n in root.iter("node") if "Planner" in label(n)
+                        and "EditText" not in n.get("class","") and "app_title" in n.get("resource-id","")),None)
+        if candidate is not None:
+            tap(candidate)
+            time.sleep(.7)
+            root=snapshot("planner-widget-picker")
     if has(root,"Add"):
         # Current launchers sometimes provide an explicit Add button.
         nodes=[n for n in root.iter("node") if label(n).strip().lower() in ("add","add widget")
