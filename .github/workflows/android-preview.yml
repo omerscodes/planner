@@ -1,12 +1,6 @@
 name: Android screen captures
 
 on:
-  push:
-    branches:
-      - feature/android-phase3-device-qa
-    paths:
-      - 'tool/android_preview.py'
-      - '.github/workflows/android-preview.yml'
   workflow_dispatch:
     inputs:
       run_id:
@@ -23,6 +17,7 @@ on:
           - lock
           - app
           - all
+          - verify
 
 permissions:
   contents: read
@@ -31,7 +26,7 @@ permissions:
 jobs:
   screenshots:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Resolve source APK
@@ -65,7 +60,7 @@ jobs:
 
       - name: Capture running Android app
         env:
-          CAPTURE_MODE: ${{ inputs.capture_mode || 'widget' }}
+          CAPTURE_MODE: ${{ inputs.capture_mode || 'verify' }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34

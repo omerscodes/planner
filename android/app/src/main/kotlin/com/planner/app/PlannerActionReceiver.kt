@@ -7,11 +7,15 @@ import android.content.Intent
 /** Handles checkmark and page taps (home widget + lock-screen card) without launching the app. */
 class PlannerActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // Ignore stale card links after the user disabled the card.
+        if (intent.data?.authority == "lock" && !LockScreenCard.isEnabled(context)) return
         try {
         when (intent.action) {
             ACTION_RESET_REFRESH -> { PlannerStorage.load(context) }
             ACTION_TOGGLE -> intent.getStringExtra(EXTRA_TASK_ID)?.let {
-                PlannerStorage.toggle(context, it)
+                if (PlannerStorage.toggle(context, it) == true) {
+                    ReminderScheduler.dismissPosted(context, it)
+                }
             }
             ACTION_PAGE -> PlannerStorage.changePage(
                 context, intent.getIntExtra(EXTRA_DELTA, 0),
@@ -23,9 +27,7 @@ class PlannerActionReceiver : BroadcastReceiver() {
             )
             else -> return
         }
-        PlannerWidgetProvider.refreshAll(context)
-        LockScreenCard.refresh(context)
-        PlannerStorage.scheduleResetRefresh(context)
+        PlannerRefresh.run(context)
         } catch (e: Exception) {
             android.util.Log.w("Planner", "Widget action failed: " + e.javaClass.simpleName)
         }

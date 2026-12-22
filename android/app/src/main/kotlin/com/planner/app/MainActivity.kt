@@ -25,11 +25,21 @@ class MainActivity : FlutterActivity() {
             try {
                 when (call.method) {
                     "read" -> result.success(PlannerStorage.readJournal(applicationContext))
+                    "readSnapshot" -> result.success(PlannerStorage.readSnapshot(applicationContext))
+                    "publish" -> {
+                        val ctx = applicationContext
+                        val json = call.argument<String>("json")
+                            ?: throw IllegalArgumentException("Missing snapshot")
+                        PlannerStorage.publish(ctx, json)
+                        val state = org.json.JSONObject(json)
+                        LockScreenCard.syncEnabled(ctx, state.optBoolean("lockScreenEnabled"))
+                        PlannerRefresh.run(ctx)
+                        result.success(true)
+                    }
                     "ack" -> {
                         val ids = call.argument<List<String>>("ids") ?: emptyList()
                         PlannerStorage.acknowledge(applicationContext, ids)
-                        PlannerWidgetProvider.refreshAll(applicationContext)
-                        LockScreenCard.refresh(applicationContext)
+                        PlannerRefresh.run(applicationContext)
                         result.success(true)
                     }
                     else -> result.notImplemented()
@@ -40,6 +50,7 @@ class MainActivity : FlutterActivity() {
         }
 
         MethodChannel(messenger, "com.planner.app/lockscreen").setMethodCallHandler { call, result ->
+            try {
             when (call.method) {
                 "start" -> {
                     if (call.argument<Boolean>("requestPermission") != false) requestNotificationPermission()
@@ -83,10 +94,20 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
+            } catch (e: Exception) {
+                result.error("lockscreen", e.javaClass.simpleName, null)
+            }
         }
 
         MethodChannel(messenger, "com.planner.app/reminders").setMethodCallHandler { call, result ->
+            try {
             when (call.method) {
+                "reconcile" -> {
+                    val records = call.argument<List<Map<String, Any>>>("records")
+                        ?: throw IllegalArgumentException("Missing reminders")
+                    ReminderScheduler.reconcile(applicationContext, records)
+                    result.success(true)
+                }
                 "restore" -> {
                     ReminderScheduler.rescheduleAll(applicationContext)
                     result.success(true)
@@ -108,6 +129,9 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 else -> result.notImplemented()
+            }
+            } catch (e: Exception) {
+                result.error("reminders", e.javaClass.simpleName, null)
             }
         }
     }

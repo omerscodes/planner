@@ -24,6 +24,16 @@ class ReminderBridge {
     }
   }
 
+  /// The Android native alarm table is a cache of SQLite, not a source of truth.
+  Future<void> reconcilePending(List<Map<String, Object>> records) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('reconcile', {'records': records});
+      if (ok != true) throw StateError('Reminder reconciliation failed');
+    } on MissingPluginException {
+      // Desktop, iOS and host tests have no Android reconciliation channel.
+    }
+  }
+
   Future<void> restorePending() async {
     try {
       await _channel.invokeMethod<bool>('restore');

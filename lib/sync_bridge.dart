@@ -15,11 +15,13 @@ class Snapshot {
     required this.tasks,
     this.schemaVersion = 1,
     this.hideTaskTitles = false,
+    this.nativeJournalVersion = 0,
   });
 
   /// Contract version of the payload; payloads written before versioning
   /// existed have no field and read as 1 (they differ only by missing optional keys).
   final int schemaVersion;
+  final int nativeJournalVersion;
 
   /// When true the writer has already replaced task titles with a generic
   /// label; native code does the same for any title it still finds.
@@ -38,18 +40,16 @@ class WidgetSyncBridge {
   static const appGroup = 'group.com.planner.app';
   static const _journal = MethodChannel('com.planner.app/journal');
 
+  bool get usesNativeJournal => defaultTargetPlatform == TargetPlatform.android;
+
   /// Native Android operations remain durable until SQLite and the published
   /// snapshot both reflect them. iOS retains its legacy snapshot reconciliation.
   Future<List<Map<String, dynamic>>> readNativeActions() async {
-    if (defaultTargetPlatform != TargetPlatform.android) return [];
-    try {
-      final raw = await _journal.invokeMethod<String>('read');
-      if (raw == null) throw StateError('Native journal unavailable');
-      return (jsonDecode(raw) as List)
-          .map((e) => Map<String, dynamic>.from(e as Map)).toList();
-    } on MissingPluginException {
-      return [];
-    }
+    if (!usesNativeJournal) return [];
+    final raw = await _journal.invokeMethod<String>('read');
+    if (raw == null) throw StateError('Native journal unavailable');
+    return (jsonDecode(raw) as List)
+        .map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
   Future<void> acknowledgeNativeActions(List<String> ids) async {
@@ -87,6 +87,11 @@ class WidgetSyncBridge {
   }
 
   Future<void> write(String json) async {
+    if (usesNativeJournal) {
+      final ok = await _journal.invokeMethod<bool>('publish', {'json': json});
+      if (ok != true) throw StateError('Native snapshot not committed');
+      return;
+    }
     try {
       final saved = await HomeWidget.saveWidgetData<String>(key, json);
       if (saved == false) throw StateError('Widget snapshot was not saved');
@@ -100,6 +105,9 @@ class WidgetSyncBridge {
   }
 
   Future<String?> read() async {
+    if (usesNativeJournal) {
+      return _journal.invokeMethod<String>('readSnapshot');
+    }
     try {
       return await HomeWidget.getWidgetData<String>(key);
     } catch (_) {
@@ -116,9 +124,13 @@ class WidgetSyncBridge {
     bool hideTaskTitles = false,
     Map<String, String?> resetDays = const {},
     List<String> appliedNativeActions = const [],
+    bool journalBacked = false,
+    bool lockScreenEnabled = false,
   }) =>
       jsonEncode({
         'schemaVersion': schemaVersion,
+        if (journalBacked) 'nativeJournalVersion': 1,
+        if (journalBacked) 'lockScreenEnabled': lockScreenEnabled,
         'appliedNativeActions': appliedNativeActions,
         'updatedAt': isoUtc(updatedAt),
         'currentPage': currentPage,
@@ -143,6 +155,7 @@ class WidgetSyncBridge {
       final m = jsonDecode(raw) as Map<String, dynamic>;
       return Snapshot(
         schemaVersion: (m['schemaVersion'] as num?)?.toInt() ?? 1,
+        nativeJournalVersion: (m['nativeJournalVersion'] as num?)?.toInt() ?? 0,
         hideTaskTitles: m['hideTaskTitles'] as bool? ?? false,
         updatedAt: m['updatedAt'] as String,
         currentPage: (m['currentPage'] as num?)?.toInt() ?? 0,

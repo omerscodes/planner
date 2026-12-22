@@ -43,6 +43,9 @@ class PlannerStore extends ChangeNotifier {
       _tasks.where((t) => !_pendingDeletes.contains(t.id)).toList();
   String? operationError;
   final Set<String> _nativeAcks = {};
+  bool _syncPending = false;
+  bool _checkingNative = false;
+  Future<void>? _initializing;
   final Random _random = Random.secure();
   String _uniqueId(String prefix, int stamp) => '${prefix}_${stamp}_' +
       List.generate(4, (_) => _random.nextInt(1 << 30).toRadixString(16).padLeft(8, '0')).join();
@@ -97,7 +100,11 @@ class PlannerStore extends ChangeNotifier {
   /// screen can show the error instead of spinning forever.
   String? initError;
 
-  Future<void> init() async {
+  Future<void> init() => _initializing ??= _initSafely().whenComplete(() {
+    _initializing = null;
+  });
+
+  Future<void> _initSafely() async {
     try {
       await _init();
     } catch (e, st) {
@@ -194,14 +201,15 @@ class PlannerStore extends ChangeNotifier {
         if (t.reminderAt != null) await _syncReminder(t);
       }
     }
-    await _checkpoint();
-    ready = true;
-    notifyListeners();
-    await _publish();
+    final backedUp = await _checkpoint();
+    await _publish(backedUp: backedUp);
     if (lockScreen) await _lock.start(requestPermission: false);
-    if (defaultTargetPlatform == TargetPlatform.android) {
+    if (_bridge.usesNativeJournal) {
       await _reminders.restorePending();
     }
+    ready = true;
+    initError = null;
+    notifyListeners();
   }
 
   /// Call when the app returns to the foreground.
@@ -228,24 +236,24 @@ class PlannerStore extends ChangeNotifier {
 
   // -------------------------------------------------------------------- sync
 
-  Future<void> _rebuildSnapshot() async {
+  void _noteBadSnapshot() {
     recoveries.add('snapshot');
     _log('[planner] recovered: unreadable shared snapshot replaced from the database');
-    await _reload();
-    await _publish();
   }
 
-  Future<void> _checkpoint() async {
+  Future<bool> _checkpoint() async {
     try {
       await _db.checkpoint();
+      return true;
     } catch (e, st) {
       operationError = 'Saved locally, but the backup could not be updated.';
       _report('backup', e, st);
       notifyListeners();
+      return false;
     }
   }
 
-  Future<void> _publish() async {
+  Future<void> _publish({required bool backedUp}) async {
     final resetDays = <String, String?>{
       for (final c in categories) c.id: await _db.getMeta('lastReset_${c.id}'),
     };
@@ -258,18 +266,31 @@ class PlannerStore extends ChangeNotifier {
       appliedNativeActions: _nativeAcks.toList(),
       appTitle: appTitle,
       hideTaskTitles: hideTaskTitles,
+      journalBacked: _bridge.usesNativeJournal,
+      lockScreenEnabled: lockScreen,
     );
     try {
       await _bridge.write(json);
       await _db.setMeta('lastWrittenJson', json);
-      if (_nativeAcks.isNotEmpty) {
+      if (_bridge.usesNativeJournal) {
+        // Repair missing/stale native reminder records after interrupted writes.
+        await _reminders.reconcilePending([
+          for (final t in _tasks)
+            if (!t.isDone && t.reminderAt != null)
+              {'id': t.id, 'at': t.reminderAt!.millisecondsSinceEpoch,
+               'title': ReminderBridge.textFor(t.title, hide: hideTaskTitles)},
+        ]);
+      }
+      if (backedUp && _nativeAcks.isNotEmpty) {
         final ids = _nativeAcks.toList();
         await _bridge.acknowledgeNativeActions(ids);
         _nativeAcks.removeAll(ids);
         await _db.forgetNativeReceipts(ids);
       }
-      if (lockScreen) await _lock.refresh();
+      if (lockScreen && !_bridge.usesNativeJournal) await _lock.refresh();
+      _syncPending = !backedUp;
     } catch (e, st) {
+      _syncPending = true;
       // The authoritative DB write is already committed. Keep receipts and
       // journal entries until the next successful publish; do not re-add tasks.
       operationError = 'Saved locally, but widget sync could not finish. It will retry.';
@@ -289,9 +310,14 @@ class PlannerStore extends ChangeNotifier {
     if (snap == null) {
       // Unreadable, e.g. cut short by a native write that was killed. SQLite is
       // the source of truth, so drop it and write a fresh snapshot right away.
-      await _rebuildSnapshot();
+      _noteBadSnapshot();
       return;
     }
+
+    // On Android the snapshot is an output, not another writer. A crash
+    // between native commit and updating lastWrittenJson must not restore an
+    // older app copy over SQLite. Legacy pre-journal snapshots still migrate.
+    if (_bridge.usesNativeJournal && snap.nativeJournalVersion > 0) return;
 
     final local = {for (final t in await _db.tasks()) t.id: t};
     final changed = <Task>[];
@@ -323,7 +349,7 @@ class PlannerStore extends ChangeNotifier {
       operationError = 'Widget changes could not be read. They will retry.';
       _report('native journal read', e, st);
       notifyListeners();
-      return;
+      rethrow;
     }
     if (actions.isEmpty) return;
     final changed = <Task>[];
@@ -338,19 +364,17 @@ class PlannerStore extends ChangeNotifier {
         if (await txn.getMeta(key) == null) {
           final kind = a['kind'];
           if (kind == 'done' && a['taskId'] is String && a['done'] is bool) {
-            for (final t in await txn.tasks()) {
-              if (t.id == a['taskId'] && t.isDone != a['done']) {
-                final next = t.copyWith(isDone: a['done'] as bool);
-                await txn.saveTasks([next]);
-                changed.add(next);
-                break;
-              }
+            final t = await txn.task(a['taskId'] as String);
+            if (t != null && t.isDone != a['done']) {
+              final next = t.copyWith(isDone: a['done'] as bool);
+              await txn.saveTasks([next]);
+              changed.add(next);
             }
           } else if (kind == 'page' && a['page'] is int) {
             await txn.setMeta('currentPage', '${max(0, a['page'] as int)}');
           } else if (kind == 'reset' && a['categoryId'] is String &&
               a['day'] is String && a['hour'] is int &&
-              RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(a['day'] as String)) {
+              _validDayKey(a['day'] as String)) {
             for (final c in await txn.categories()) {
               if (c.id == a['categoryId'] && c.resetHour == a['hour']) {
                 changed.addAll(await _resetCategory(txn, c, a['day'] as String));
@@ -373,10 +397,17 @@ class PlannerStore extends ChangeNotifier {
 
   // ------------------------------------------------------------- daily reset
 
+  bool _validDayKey(String key) {
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(key)) return false;
+    final parsed = DateTime.tryParse(key);
+    if (parsed == null) return false;
+    return _dayKey(parsed, 0) == key;
+  }
+
   String _dayKey(DateTime now, int hour) {
     // Wall-clock fields (the constructor normalises a negative hour), so a
     // daylight-saving change can't move the boundary by an hour.
-    final s = DateTime(now.year, now.month, now.day, now.hour - hour);
+    final s = DateTime.utc(now.year, now.month, now.day - (now.hour < hour ? 1 : 0));
     return '${s.year}-${s.month.toString().padLeft(2, '0')}-'
         '${s.day.toString().padLeft(2, '0')}';
   }
@@ -450,6 +481,22 @@ class PlannerStore extends ChangeNotifier {
     }
   }
 
+  /// While foregrounded, receive external actions even without a lifecycle
+  /// transition (split screen, notification shade, launcher overlays).
+  Future<void> checkNativeChanges() async {
+    if (!ready || !_bridge.usesNativeJournal || _checkingNative) return;
+    _checkingNative = true;
+    try {
+      if (_syncPending || (await _bridge.readNativeActions()).isNotEmpty) {
+        await _apply(_dailyReset);
+      }
+    } catch (e, st) {
+      _report('foreground native sync', e, st);
+    } finally {
+      _checkingNative = false;
+    }
+  }
+
   // --------------------------------------------------------------- mutations
 
   /// Tail of the mutation queue. Every mutation runs through it, strictly one
@@ -469,6 +516,8 @@ class PlannerStore extends ChangeNotifier {
   }
 
   Future<void> _applyNow(Future<void> Function() work) async {
+    if (_initializing != null) await _initializing;
+    if (!ready) throw StateError('Planner has not finished opening');
     // A widget or lock-screen tap may have changed the shared snapshot since
     // the app last wrote it. Merge that first so this write can't undo it.
     await _reconcile();
@@ -477,12 +526,24 @@ class PlannerStore extends ChangeNotifier {
     await work();
     // A native tap that landed while the work ran is merged before this
     // snapshot is written, so publishing can't overwrite it.
-    await _reconcile();
-    await _reconcileNativeActions();
+    try {
+      await _reconcile();
+      await _reconcileNativeActions();
+    } catch (e, st) {
+      // Work above may already be committed. Do not tell the caller it failed
+      // or replace native state with an un-reconciled snapshot.
+      _syncPending = true;
+      operationError = 'Saved locally. Widget sync will retry.';
+      _report('post-mutation reconcile', e, st);
+      await _reload();
+      await _checkpoint();
+      notifyListeners();
+      return;
+    }
     await _reload();
-    await _checkpoint();
+    final backedUp = await _checkpoint();
     notifyListeners();
-    await _publish();
+    await _publish(backedUp: backedUp);
   }
 
   int _lastStamp = 0;

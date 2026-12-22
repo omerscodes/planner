@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Capture untouched screenshots from the existing app on a disposable emulator."""
+import json
 import pathlib
 import re
 import subprocess
@@ -170,7 +171,43 @@ def expand_card(root):
         adb("shell","input","swipe",str(x),str(y),str(x),str(min(h-15,y+int(h*.25))),"500")
     return systemui_root("Submit project proposal",timeout=12)
 
-def lock_preview():
+def native_journal():
+    raw = adb("shell", "run-as", PACKAGE, "cat",
+              "shared_prefs/planner_native_journal.xml", check=False).stdout
+    if not raw:
+        return []
+    node = ET.fromstring(raw).find("./string[@name='actions']")
+    return json.loads(node.text) if node is not None and node.text else []
+
+def wait_action(before, kind, task_id=None, timeout=10):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        for a in native_journal():
+            if a["id"] not in before and a["kind"] == kind and (
+                    task_id is None or a.get("taskId") == task_id):
+                return a
+        time.sleep(.25)
+    return None
+
+def tap_action(root, resource, kind, task_id=None, required=True):
+    node = next((n for n in root.iter("node")
+                 if n.get("resource-id", "").endswith(":id/"+resource)
+                 and bounds(n)[2] > bounds(n)[0]), None)
+    if node is None:
+        if required:
+            raise RuntimeError("Visible action not found: " + resource)
+        return None
+    before = {a["id"] for a in native_journal()}
+    tap(node)
+    action = wait_action(before, kind, task_id)
+    if required and action is None:
+        raise RuntimeError("Real UI tap did not persist: " + resource)
+    return action
+
+def lock_preview(verify=False):
+    if verify:
+        adb("shell","wm","size","1080x1920")
+        adb("shell","wm","density","420")
     enable_lock_card()
     adb("shell","input","keyevent","KEYCODE_HOME")
     adb("shell","cmd","statusbar","expand-notifications")
@@ -181,8 +218,37 @@ def lock_preview():
         root=expand_card(root)
         (OUT/"shade-expanded.xml").write_bytes(ET.tostring(root))
         shot("notification-expanded")
+        if verify:
+            # Real SystemUI notification, not an injected broadcast.
+            a = tap_action(root, "ltxt1", "done", "t_seed_1")
+            if a.get("done") is not True:
+                raise RuntimeError("First lock-card check did not complete task")
+            root = systemui_root("Submit project proposal")
+            a = tap_action(root, "lchk1", "done", "t_seed_1")
+            if a.get("done") is not False:
+                raise RuntimeError("Second lock-card check did not undo task")
+            root = systemui_root("Submit project proposal")
+            tap_action(root, "lnext", "page")
+            (OUT/"shade-actions.txt").write_text("Real notification text/check/page taps persisted.\n")
     except Exception as e:
         (OUT/"notification-expanded-error.txt").write_text(str(e))
+        if verify:
+            raise
+    if verify:
+        # Page back around; the shared cursor is 1 after Next.
+        for _ in range(10):
+            root = systemui_root("Planner")
+            if any("Submit project proposal" in label(n) for n in root.iter("node")):
+                break
+            if not any(n.get("resource-id","").endswith(":id/lnext") for n in root.iter("node")):
+                # Android may collapse on update; expand the Planner row directly.
+                expand = next((n for n in root.iter("node") if
+                    n.get("resource-id","").endswith(":id/expand_button")),None)
+                if expand is not None: tap(expand)
+                root = systemui_root("Planner")
+            tap_action(root,"lnext","page")
+        else:
+            raise RuntimeError("Card pagination did not wrap")
     adb("shell","cmd","statusbar","collapse")
     # Opt into lock-screen content in a disposable emulator and set a test PIN,
     # so the next screenshot is genuine secure-keyguard System UI.
@@ -207,12 +273,24 @@ def lock_preview():
             root=expand_card(root)
             (OUT/"lockscreen-expanded.xml").write_bytes(ET.tostring(root))
             shot("lockscreen-expanded")
+            if verify:
+                # Secure keyguard support is OS policy dependent. Report actual
+                # evidence rather than bypassing authentication or pretending.
+                before_lock = adb("shell","dumpsys","trust").stdout.decode()
+                if "deviceLocked=1" not in before_lock:
+                    raise RuntimeError("Secure keyguard was not active")
+                a = tap_action(root, "ltxt1", "done", "t_seed_1", required=False)
+                after_lock = adb("shell","dumpsys","trust").stdout.decode()
+                status = ("persisted-while-locked" if a and "deviceLocked=1" in after_lock
+                          else "OS-blocked-or-unlock-required")
+                (OUT/"secure-keyguard-action.txt").write_text(status+"\n")
+                print("Secure keyguard task tap:", status, flush=True)
         except Exception as e:
             (OUT/"lockscreen-expanded-error.txt").write_text(str(e))
     else:
         (OUT/"lockscreen-note.txt").write_text("No Planner text found on System UI keyguard; preserve actual unedited screenshot for diagnosis.")
 
-def launcher_widget_preview():
+def launcher_widget_preview(verify=False):
     """Place the real Planner AppWidget using Android's launcher UI."""
     # Use a common portrait screen in this disposable emulator. The original
     # 320dp launcher may filter out the widget's 4x4 minimum placement.
@@ -340,8 +418,43 @@ def launcher_widget_preview():
                     for n in root.iter("node"))
         launcher_visible=any("launcher" in n.get("package","").lower() and
             ("workspace" in n.get("resource-id","") or label(n)=="Home") for n in root.iter("node"))
-        active=bool(re.search(r"host=.*(?:launcher|nexuslauncher)",dump,re.I)) and "com.planner.app" in dump
+        # Require the same actual widget record to contain both the Launcher
+        # host and Planner provider, not merely a registered provider.
+        active=bool(re.search(r"host=.*(?:launcher|nexuslauncher)[^\n]*\n\s*provider=.*com\.planner\.app",dump,re.I))
         return visible and launcher_visible and active
+
+    def finish_widget():
+        # Pixel Launcher initially exposes only resize handles, not child
+        # RemoteViews. Leave resize mode before reading the accessibility tree.
+        root = hierarchy()
+        if any("widget_resize" in n.get("resource-id","") for n in root.iter("node")):
+            adb("shell","input","keyevent","KEYCODE_BACK")
+            time.sleep(.4)
+            adb("shell","input","keyevent","KEYCODE_HOME")
+        end = time.monotonic()+20
+        while time.monotonic()<end:
+            try:
+                root = snapshot("launcher-ready")
+                if placed(root):
+                    shot("home-screen-widget")
+                    if verify:
+                        a = tap_action(root, "txt1", "done", "t_seed_1")
+                        if a.get("done") is not True:
+                            raise RuntimeError("Widget task not completed")
+                        root = wait_for("Submit project proposal")
+                        a = tap_action(root, "chk1", "done", "t_seed_1")
+                        if a.get("done") is not False:
+                            raise RuntimeError("Widget task not restored")
+                        root = wait_for("Submit project proposal")
+                        tap_action(root,"btn_down","page")
+                        root = hierarchy()
+                        tap_action(root,"btn_up","page")
+                        (OUT/"launcher-actions.txt").write_text("Real launcher check, text and paging taps persisted.\n")
+                    return True
+            except (subprocess.CalledProcessError, ET.ParseError):
+                pass
+            time.sleep(.4)
+        return False
 
     # Select Planner in the normal picker to expose its preview.
     if not direct_picker:
@@ -359,8 +472,7 @@ def launcher_widget_preview():
             tap(nodes[-1])
             time.sleep(1.2)
             root=snapshot("launcher-added")
-            if placed(root):
-                shot("home-screen-widget")
+            if finish_widget():
                 return
 
     # If no Add button, tap the actual preview before attempting a drag.
@@ -388,8 +500,7 @@ def launcher_widget_preview():
         tap(nodes[-1])
         time.sleep(1.2)
         root=snapshot("launcher-added")
-        if placed(root):
-            shot("home-screen-widget")
+        if finish_widget():
             return
 
     # Older launchers require holding the widget preview then dragging.
@@ -411,10 +522,9 @@ def launcher_widget_preview():
                 time.sleep(1)
                 root=snapshot("launcher-widget-confirmed")
                 break
-    if not placed(root):
+    if not finish_widget():
         shot("widget-placement-diagnostic")
         raise RuntimeError("Could not verify Planner widget on actual launcher")
-    shot("home-screen-widget")
 
 def app_previews():
     screens = [
@@ -441,3 +551,6 @@ if __name__ == "__main__":
         launcher_widget_preview()
     if mode in ("lock", "all"):
         lock_preview()
+    if mode == "verify":
+        launcher_widget_preview(verify=True)
+        lock_preview(verify=True)

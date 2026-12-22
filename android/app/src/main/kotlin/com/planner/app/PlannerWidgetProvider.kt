@@ -42,7 +42,6 @@ class PlannerWidgetProvider : AppWidgetProvider() {
             val mgr = AppWidgetManager.getInstance(context)
             val ids = mgr.getAppWidgetIds(ComponentName(context, PlannerWidgetProvider::class.java))
             ids.forEach { render(context, mgr, it) }
-            PlannerStorage.scheduleResetRefresh(context)
         }
 
         private fun actionIntent(
@@ -82,11 +81,13 @@ class PlannerWidgetProvider : AppWidgetProvider() {
             for (i in 0 until PlannerStorage.PAGE_SIZE) {
                 val row = slice.getOrNull(i)
                 if (row == null) {
+                    v.setOnClickPendingIntent(ROW[i], null)
                     v.setViewVisibility(ROW[i], View.GONE)
                     continue
                 }
                 v.setViewVisibility(ROW[i], View.VISIBLE)
                 if (row.isHeader) {
+                    v.setOnClickPendingIntent(ROW[i], null)
                     v.setViewVisibility(CHK[i], View.GONE)
                     v.setViewVisibility(TXT[i], View.GONE)
                     v.setViewVisibility(HDR[i], View.VISIBLE)
@@ -103,12 +104,13 @@ class PlannerWidgetProvider : AppWidgetProvider() {
                     v.setTextViewText(TXT[i], text)
                     v.setImageViewResource(CHK[i], if (row.done) R.drawable.ic_check_on else R.drawable.ic_check_off)
                     val id = row.taskId.orEmpty()
-                    v.setOnClickPendingIntent(
-                        CHK[i],
-                        actionIntent(ctx, PlannerActionReceiver.ACTION_TOGGLE, "toggle/$id") {
-                            putExtra(PlannerActionReceiver.EXTRA_TASK_ID, id)
-                        },
-                    )
+                    val pending = actionIntent(ctx, PlannerActionReceiver.ACTION_TOGGLE, "toggle/$id") {
+                        putExtra(PlannerActionReceiver.EXTRA_TASK_ID, id)
+                    }
+                    v.setOnClickPendingIntent(ROW[i], pending)
+                    v.setOnClickPendingIntent(CHK[i], pending)
+                    v.setOnClickPendingIntent(TXT[i], pending)
+                    v.setContentDescription(CHK[i], if (row.done) "Mark task incomplete" else "Mark task complete")
                 }
             }
 

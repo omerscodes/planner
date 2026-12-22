@@ -32,16 +32,50 @@ object PlannerStorage {
     // and independent of snapshot publication, including after process death.
     private const val JOURNAL_PREFS = "planner_native_journal"
     private const val JOURNAL_KEY = "actions"
+    private const val JOURNAL_BACKUP = "actionsBackup"
     private fun journalPrefs(ctx: Context) =
         ctx.getSharedPreferences(JOURNAL_PREFS, Context.MODE_PRIVATE)
 
-    private fun journal(ctx: Context) =
-        JSONArray(journalPrefs(ctx).getString(JOURNAL_KEY, "[]") ?: "[]")
+    private fun journal(ctx: Context): JSONArray {
+        val prefs = journalPrefs(ctx)
+        val primary = prefs.getString(JOURNAL_KEY, null)
+        val backup = prefs.getString(JOURNAL_BACKUP, null)
+        if (primary == null && backup == null) return JSONArray()
+        fun parse(raw: String?): JSONArray? = try {
+            raw?.let { JSONArray(it) }?.also { a ->
+                for (i in 0 until a.length()) require(a.getJSONObject(i).optString("id").isNotBlank())
+            }
+        } catch (_: Exception) { null }
+        parse(primary)?.let { return it }
+        val recovered = parse(backup) ?: error("Native journal unreadable")
+        // Preserve the primary record for diagnostics/recovery before repair.
+        if (primary != null) {
+            check(prefs.edit().putString("quarantinedActions", primary).commit())
+        }
+        saveJournal(ctx, recovered)
+        Log.w("Planner", "Recovered native journal from redundant record")
+        return recovered
+    }
 
     private fun saveJournal(ctx: Context, actions: JSONArray) {
-        check(journalPrefs(ctx).edit().putString(JOURNAL_KEY, actions.toString()).commit()) {
+        val raw = actions.toString()
+        check(journalPrefs(ctx).edit().putString(JOURNAL_KEY, raw)
+            .putString(JOURNAL_BACKUP, raw).commit()) {
             "Could not persist Planner actions"
         }
+    }
+
+    fun readSnapshot(ctx: Context): String? =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+
+    /** Acknowledgment is only safe after this synchronous disk commit. */
+    @Synchronized
+    fun publish(ctx: Context, raw: String) {
+        val state = JSONObject(raw)
+        require(state.optJSONArray("categories") != null && state.optJSONArray("tasks") != null)
+        require(state.optInt("nativeJournalVersion") == 1)
+        check(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY, raw).commit()) { "Could not persist Planner snapshot" }
     }
 
     @Synchronized
@@ -49,6 +83,10 @@ object PlannerStorage {
 
     @Synchronized
     fun acknowledge(ctx: Context, ids: List<String>) {
+        val snapshot = readSnapshot(ctx)?.let { JSONObject(it) }
+        val applied = snapshot?.optJSONArray("appliedNativeActions") ?: JSONArray()
+        val published = (0 until applied.length()).map { applied.getString(it) }.toSet()
+        require(ids.all { it in published }) { "Action not in committed snapshot" }
         val accepted = ids.toHashSet()
         val old = journal(ctx)
         val remaining = JSONArray()
@@ -101,15 +139,14 @@ object PlannerStorage {
     }
 
     private fun dayKey(hour: Int): String {
-        val date = Calendar.getInstance()
+        val date = java.util.GregorianCalendar()
         if (date.get(Calendar.HOUR_OF_DAY) < hour) date.add(Calendar.DAY_OF_YEAR, -1)
         return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(date.time)
     }
 
     @Synchronized
     fun load(ctx: Context): JSONObject? {
-        val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
-            ?: return null
+        val raw = readSnapshot(ctx) ?: return null
         return try {
             val state = JSONObject(raw)
             val actions = journal(ctx)
@@ -150,18 +187,19 @@ object PlannerStorage {
     }
 
     @Synchronized
-    fun toggle(ctx: Context, taskId: String) {
-        val state = load(ctx) ?: return
-        val tasks = state.optJSONArray("tasks") ?: return
+    fun toggle(ctx: Context, taskId: String): Boolean? {
+        val state = load(ctx) ?: return null
+        val tasks = state.optJSONArray("tasks") ?: return null
         for (i in 0 until tasks.length()) {
             val t = tasks.getJSONObject(i)
             if (t.optString("id") == taskId) {
                 val done = !t.optBoolean("isDone", false)
                 val next = journal(ctx).put(action("done").put("taskId", taskId).put("done", done))
                 saveJournal(ctx, next)
-                return
+                return done
             }
         }
+        return null
     }
 
     @Synchronized
@@ -237,11 +275,12 @@ object PlannerStorage {
         val tasks = state.optJSONArray("tasks")
         val allTasks = (0 until (tasks?.length() ?: 0)).map { tasks!!.getJSONObject(it) }
             .sortedWith(compareBy<JSONObject>({ it.optString("createdAt") }, { it.optString("id") }))
+        val byCategory = allTasks.groupBy { it.optString("categoryId") }
         val out = ArrayList<WidgetRow>()
         val sortedCats = (0 until cats.length()).map { cats.getJSONObject(it) }
             .sortedBy { it.optInt("sortOrder", 0) }
         for (c in sortedCats) {
-            val mine = allTasks.filter { it.optString("categoryId") == c.optString("id") }
+            val mine = byCategory[c.optString("id")].orEmpty()
             out.add(WidgetRow(true, c.optString("title"), null, false, c.optString("id")))
             if (!c.optBoolean("isCollapsed", false)) {
                 for (t in mine) {

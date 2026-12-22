@@ -10,9 +10,16 @@ class PlannerBootReceiver : BroadcastReceiver() {
         if (intent.action in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_TIME_CHANGED,
                 Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_MY_PACKAGE_REPLACED)) {
             // Restore alarms independently of a potentially malformed widget snapshot.
-            ReminderScheduler.rescheduleAll(context)
-            PlannerWidgetProvider.refreshAll(context)
-            LockScreenCard.refresh(context)
+            PlannerRefresh.attempt("reminder restore") { ReminderScheduler.rescheduleAll(context) }
+            PlannerRefresh.attempt("lock setting restore") {
+                PlannerStorage.readSnapshot(context)?.let {
+                    val state = org.json.JSONObject(it)
+                    if (state.has("lockScreenEnabled")) {
+                        LockScreenCard.syncEnabled(context, state.getBoolean("lockScreenEnabled"))
+                    }
+                }
+            }
+            PlannerRefresh.run(context)
         }
     }
 }

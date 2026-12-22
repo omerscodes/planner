@@ -1,6 +1,8 @@
 # Phase 3 — Android physical-phone acceptance
 
-The CI emulator is a reference Android device, not a Samsung/Xiaomi/etc. Native tests run only on a disposable emulator. Do not run the instrumentation fixture suite on a real phone with personal Planner data.
+The CI emulator is a reference Android device, not a Samsung/Xiaomi/etc.
+
+Phase 3A uses durable Android snapshot commits before journal acknowledgment; task rows and checkmarks both send immutable PendingIntents; foreground polling drains pending actions even in split-screen; independent refresh attempts recover widgets, card and reset alarms; reminder reconciliation repairs native alarm records; checksummed local backup slots detect corrupted JSON. App-private backups are not Android automatic cloud backups. The app does not bypass authentication, force-stop or OEM battery policy. Due alarms remain best effort; missed recent alarms can retry for up to 24h if the state is temporarily unavailable. Native tests run only on a disposable emulator. Do not run the instrumentation fixture suite on a real phone with personal Planner data.
 
 ## Install the correct build
 
@@ -35,6 +37,8 @@ The CI emulator is a reference Android device, not a Samsung/Xiaomi/etc. Native 
 | P02 | Leave phone overnight with normal usage; review Settings → Battery → Planner | Record observed battery consumption and background restrictions; compare with normal baseline. |
 
 ## Report back
+
+For additional emulator evidence, run **Actions → Android screen captures → Run workflow → verify**, explicitly providing the successful CI run ID of the exact APK. This tests real launcher/notification taps and records whether the secure keyguard permits a task action. An OS-blocked action is not proof of an app defect. The screenshot workflow is manual so it cannot accidentally test a previous APK after a push.
 
 In Planner, open profile → **Diagnostics → Copy**. Share the output, phone model/OS, test ID, exact steps, expected vs actual, screenshot/video if helpful and clock time for reminder failures. The new diagnostics contain counts, notification/channel state and Android API version, not task or list titles. Avoid sharing real task contents or logs containing personal data. Do not clear storage or uninstall until data is preserved.
 

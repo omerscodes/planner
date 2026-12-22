@@ -16,6 +16,9 @@ class FakeBridge extends WidgetSyncBridge {
   String? stored;
 
   @override
+  bool get usesNativeJournal => false;
+
+  @override
   Future<void> init() async {}
 
   @override
@@ -29,13 +32,18 @@ class FakeBridge extends WidgetSyncBridge {
 
 /// Stand-in for Android's persistent journal (it never edits the snapshot).
 class JournalBridge extends FakeBridge {
+  @override
+  bool get usesNativeJournal => true;
+  bool failRead = false;
   final actions = <Map<String, dynamic>>[];
   bool failAck = false;
   void Function()? duringWrite;
 
   @override
-  Future<List<Map<String, dynamic>>> readNativeActions() async =>
-      actions.map((a) => Map<String, dynamic>.from(a)).toList();
+  Future<List<Map<String, dynamic>>> readNativeActions() async {
+    if (failRead) throw StateError('journal unavailable');
+    return actions.map((a) => Map<String, dynamic>.from(a)).toList();
+  }
 
   @override
   Future<void> acknowledgeNativeActions(List<String> ids) async {
@@ -1148,6 +1156,68 @@ void main() {
     Map<String, dynamic> done(String id, String taskId, bool value) =>
         {'id': id, 'kind': 'done', 'taskId': taskId, 'done': value};
 
+    test('foreground sync drains native actions without a lifecycle transition', () async {
+      final b = JournalBridge();
+      final s = make(b, PlannerDb(path: inMemoryDatabasePath));
+      await s.init();
+      for (var i = 0; i < 20; i++) {
+        b.actions.add(done('rapid-$i', 't_seed_3', i.isEven));
+      }
+      b.actions.add(done('other', 't_seed_7', true));
+      await s.checkNativeChanges();
+      expect(task(s, 't_seed_3').isDone, isFalse);
+      expect(task(s, 't_seed_7').isDone, isTrue);
+      expect(b.actions, isEmpty);
+      expect(jsonDecode(b.stored!)['nativeJournalVersion'], 1);
+    });
+
+    test('journal read failure blocks stale writes; retry preserves all actions', () async {
+      final b = JournalBridge();
+      final s = make(b, PlannerDb(path: inMemoryDatabasePath));
+      await s.init();
+      final original = b.stored;
+      b.actions.add(done('pending', 't_seed_3', true));
+      b.failRead = true;
+      await expectLater(s.addTask(title: 'Must not save', categoryId: 'tasks'),
+          throwsStateError);
+      await s.flush();
+      expect(b.stored, original);
+      expect(s.tasks.any((t) => t.title == 'Must not save'), isFalse);
+      expect(b.actions, hasLength(1));
+      b.failRead = false;
+      await s.checkNativeChanges();
+      expect(task(s, 't_seed_3').isDone, isTrue);
+      expect(b.actions, isEmpty);
+    });
+
+    test('journal-backed snapshot never imports a stale published state', () async {
+      final b = JournalBridge();
+      final db = PlannerDb(path: inMemoryDatabasePath);
+      final s = make(b, db);
+      await s.init();
+      final old = jsonDecode(b.stored!) as Map<String, dynamic>;
+      await s.toggleTask('t_seed_3');
+      // Simulate an interrupted publication whose lastWritten receipt differs.
+      final tasks = old['tasks'] as List;
+      final stale = tasks.firstWhere((t) => t['id'] == 't_seed_3') as Map;
+      stale['revision'] = 9999;
+      stale['isDone'] = false;
+      b.stored = jsonEncode(old);
+      await s.onResume();
+      expect(task(s, 't_seed_3').isDone, isTrue);
+      expect(WidgetSyncBridge.parse(b.stored!)!.tasks
+          .firstWhere((t) => t.id == 't_seed_3').isDone, isTrue);
+    });
+
+    test('concurrent initialization requests share one operation', () async {
+      final b = JournalBridge();
+      final s = make(b, PlannerDb(path: inMemoryDatabasePath));
+      await Future.wait([s.init(), s.init(), s.init()]);
+      expect(s.ready, isTrue);
+      expect(s.tasks, hasLength(11));
+      expect(s.tasks.map((t) => t.id).toSet(), hasLength(11));
+    });
+
     test('tap during publish remains durable until the next reconcile', () async {
       final b = JournalBridge();
       final s = make(b, PlannerDb(path: inMemoryDatabasePath));
@@ -1271,6 +1341,33 @@ void main() {
       expect(t.tagLabel, 'Personal');
       expect(t.dueDate, DateTime(2026, 12, 1));
       expect(t.reminderAt, DateTime(2026, 11, 25, 10));
+      await recovered.close();
+    });
+
+    test('valid JSON with a modified checkpoint payload is rejected', () async {
+      final dir = await Directory.systemTemp.createTemp('planner_checksum');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = '${dir.path}/planner.db';
+      final db = PlannerDb(path: file);
+      final a = make(FakeBridge(), db);
+      await a.init();
+      await a.addTask(title: 'Keep this', categoryId: 'tasks');
+      await a.addTask(title: 'Latest change', categoryId: 'tasks');
+      await db.close();
+      final newest = File('$file.backup.1.json');
+      final envelope = jsonDecode(await newest.readAsString()) as Map;
+      expect(envelope['format'], 2);
+      envelope['payload'] = (envelope['payload'] as String)
+          .replaceFirst('Latest change', 'Unexpected alteration');
+      await newest.writeAsString(jsonEncode(envelope));
+      await File(file).writeAsBytes(List<int>.generate(4096, (i) => (i * 7 + 3) % 251));
+      final recovered = PlannerDb(path: file);
+      final b = make(FakeBridge(), recovered);
+      await b.init();
+      expect(recovered.restoredFromBackup, isTrue);
+      expect(b.tasks.any((t) => t.title == 'Keep this'), isTrue);
+      expect(b.tasks.any((t) => t.title == 'Unexpected alteration'), isFalse);
+      expect(b.tasks.any((t) => t.title == 'Latest change'), isFalse);
       await recovered.close();
     });
 

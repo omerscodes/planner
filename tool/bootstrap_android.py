@@ -83,6 +83,8 @@ perms = [
 for perm in perms:
     if perm not in m:
         m = re.sub(r"(<manifest[^>]*>)", rf'\1\n    <uses-permission android:name="{perm}" />', m, count=1)
+m = re.sub(r'android:allowBackup="[^"]*"', '', m)
+m = re.sub(r'(<application\b)', r'\1 android:allowBackup="false"', m, count=1)
 m = re.sub(r'android:label="[^"]*"', 'android:label="Planner"', m, count=1)
 if ".ReminderReceiver" not in m:
     m = m.replace("</application>", '    <receiver android:name=".ReminderReceiver" android:exported="false" />\n    </application>', 1)

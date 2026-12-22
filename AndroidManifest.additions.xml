@@ -2,6 +2,7 @@
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+<!-- Set android:allowBackup="false" on <application> to avoid Android automatic cloud backup of local task data. -->
 <!-- 2) Inside <application>; set android:label="Planner"; the activity must be android:name=".MainActivity" -->
 <receiver android:name=".PlannerWidgetProvider" android:exported="true">
     <intent-filter>

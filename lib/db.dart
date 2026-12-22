@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -159,10 +160,17 @@ class PlannerDb {
       };
     });
     // Never checkpoint a half-initialized database.
-    if (_Backup.parse(data) == null) return;
+    if (_Backup.parse(data) == null) {
+      throw const FormatException('Checkpoint validation failed');
+    }
     final destination = '$file.backup.${generation % 2}.json';
     final temporary = File('$destination.tmp');
-    await temporary.writeAsString(jsonEncode(data), flush: true);
+    final payload = jsonEncode(data);
+    await temporary.writeAsString(jsonEncode({
+      'format': 2,
+      'payload': payload,
+      'sha256': sha256.convert(utf8.encode(payload)).toString(),
+    }), flush: true);
     await temporary.rename(destination);
   }
 
@@ -311,6 +319,11 @@ class PlannerTxn {
     return rows.map(Task.fromRow).toList();
   }
 
+  Future<Task?> task(String id) async {
+    final rows = await _e.query('tasks', where: 'id = ?', whereArgs: [id], limit: 1);
+    return rows.isEmpty ? null : Task.fromRow(rows.single);
+  }
+
   Future<void> saveCategories(List<Category> list) async {
     final b = _e.batch();
     for (final c in list) {
@@ -402,7 +415,13 @@ class _Backup {
 
   static _Backup? parse(Object? raw) {
     try {
-      final json = raw as Map;
+      var json = raw as Map;
+      if (json['format'] == 2) {
+        final payload = json['payload'] as String;
+        final digest = sha256.convert(utf8.encode(payload)).toString();
+        if (json['sha256'] != digest) return null;
+        json = jsonDecode(payload) as Map;
+      }
       if (json['format'] != 1 || json['generation'] is! int ||
           (json['generation'] as int) < 1) return null;
       final categories = (json['categories'] as List)

@@ -41,20 +41,27 @@ object LockScreenCard {
     fun isEnabled(ctx: Context) = prefs(ctx).getBoolean(KEY_ENABLED, false)
 
     fun enable(ctx: Context) {
-        prefs(ctx).edit().putBoolean(KEY_ENABLED, true).commit()
+        check(prefs(ctx).edit().putBoolean(KEY_ENABLED, true).commit())
         show(ctx)
         PlannerStorage.scheduleResetRefresh(ctx)
     }
 
     fun disable(ctx: Context) {
-        prefs(ctx).edit().putBoolean(KEY_ENABLED, false).commit()
+        check(prefs(ctx).edit().putBoolean(KEY_ENABLED, false).commit())
         NotificationManagerCompat.from(ctx).cancel(NOTIF_ID)
         PlannerStorage.scheduleResetRefresh(ctx)
     }
 
     fun refresh(ctx: Context) {
         if (isEnabled(ctx)) show(ctx)
-        PlannerStorage.scheduleResetRefresh(ctx)
+    }
+
+    /** SQLite's committed setting wins after interrupted enable/disable. */
+    fun syncEnabled(ctx: Context, enabled: Boolean) {
+        if (enabled != isEnabled(ctx)) {
+            check(prefs(ctx).edit().putBoolean(KEY_ENABLED, enabled).commit())
+        }
+        if (!enabled) NotificationManagerCompat.from(ctx).cancel(NOTIF_ID)
     }
 
     private fun ensureChannel(ctx: Context) {
@@ -91,11 +98,13 @@ object LockScreenCard {
         for (i in 0 until PAGE_SIZE) {
             val row = slice.getOrNull(i)
             if (row == null) {
+                big.setOnClickPendingIntent(ROW[i], null)
                 big.setViewVisibility(ROW[i], View.GONE)
                 continue
             }
             big.setViewVisibility(ROW[i], View.VISIBLE)
             if (row.isHeader) {
+                big.setOnClickPendingIntent(ROW[i], null)
                 big.setViewVisibility(CHK[i], View.GONE)
                 big.setViewVisibility(TXT[i], View.GONE)
                 big.setViewVisibility(PILL[i], View.VISIBLE)
@@ -121,12 +130,13 @@ object LockScreenCard {
                 big.setTextViewText(TXT[i], text)
                 big.setImageViewResource(CHK[i], if (row.done) R.drawable.ic_lock_check_on else R.drawable.ic_lock_check_off)
                 val id = row.taskId.orEmpty()
-                big.setOnClickPendingIntent(
-                    CHK[i],
-                    broadcast(ctx, PlannerActionReceiver.ACTION_TOGGLE, "toggle/$id") {
-                        putExtra(PlannerActionReceiver.EXTRA_TASK_ID, id)
-                    },
-                )
+                val pending = broadcast(ctx, PlannerActionReceiver.ACTION_TOGGLE, "toggle/$id") {
+                    putExtra(PlannerActionReceiver.EXTRA_TASK_ID, id)
+                }
+                big.setOnClickPendingIntent(ROW[i], pending)
+                big.setOnClickPendingIntent(CHK[i], pending)
+                big.setOnClickPendingIntent(TXT[i], pending)
+                big.setContentDescription(CHK[i], if (row.done) "Mark task incomplete" else "Mark task complete")
             }
         }
 
@@ -141,13 +151,17 @@ object LockScreenCard {
         big.setTextViewText(R.id.ltitle, PlannerStorage.title(state))
         big.setTextViewText(R.id.lpage, "${page + 1}/$count")
         big.setOnClickPendingIntent(R.id.lnext, broadcast(ctx, PlannerActionReceiver.ACTION_LOCK_NEXT, "next"))
-        openApp(ctx)?.let { big.setOnClickPendingIntent(R.id.lmanage, it) }
+        openApp(ctx)?.let {
+            big.setOnClickPendingIntent(R.id.lmanage, it)
+            big.setOnClickPendingIntent(R.id.ltitle, it)
+        }
 
         return big
     }
 
     @SuppressLint("MissingPermission")
     fun show(ctx: Context) {
+        if (!isEnabled(ctx)) return
         ensureChannel(ctx)
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

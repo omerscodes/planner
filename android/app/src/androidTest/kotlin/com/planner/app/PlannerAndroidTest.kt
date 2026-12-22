@@ -94,6 +94,70 @@ class PlannerAndroidTest {
         assertTrue(task(PlannerStorage.load(ctx), 1).getBoolean("isDone"))
     }
 
+    @Test fun realRemoteViewsClicksReachJournalWithoutOpeningActivity() {
+        LockScreenCard.enable(ctx)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val lock = LockScreenCard.buildExpandedViews(ctx, PlannerStorage.load(ctx))
+                .apply(ctx, FrameLayout(ctx))
+            assertTrue(lock.findViewById<View>(R.id.ltxt1).performClick())
+        }
+        eventually { actions().length() == 1 }
+        assertTrue(task(PlannerStorage.load(ctx)).getBoolean("isDone"))
+        instrumentation.runOnMainSync {
+            val widget = PlannerWidgetProvider.buildViews(ctx).apply(ctx, FrameLayout(ctx))
+            assertTrue(widget.findViewById<View>(R.id.txt1).performClick())
+            val lock = LockScreenCard.buildExpandedViews(ctx, PlannerStorage.load(ctx))
+                .apply(ctx, FrameLayout(ctx))
+            assertTrue(lock.findViewById<View>(R.id.lnext).performClick())
+        }
+        eventually { actions().length() == 3 }
+        assertFalse(task(PlannerStorage.load(ctx)).getBoolean("isDone"))
+        assertEquals(1, PlannerStorage.load(ctx)!!.getInt("currentPage"))
+    }
+
+    @Test fun ackCannotRemoveAnActionBeforeDurablePublication() {
+        PlannerStorage.toggle(ctx, "t0")
+        val id = actions().getJSONObject(0).getString("id")
+        try {
+            PlannerStorage.acknowledge(ctx, listOf(id))
+            fail("Unpublished action was acknowledged")
+        } catch (_: IllegalArgumentException) {}
+        assertEquals(1, actions().length())
+        val state = fixture().put("nativeJournalVersion", 1)
+            .put("appliedNativeActions", JSONArray().put(id))
+        task(state).put("isDone", true)
+        PlannerStorage.publish(ctx, state.toString())
+        PlannerStorage.acknowledge(ctx, listOf(id))
+        assertEquals(0, actions().length())
+        assertTrue(task(PlannerStorage.load(ctx)).getBoolean("isDone"))
+    }
+
+    @Test fun journalPrimaryDamageRecoversPendingOperations() {
+        PlannerStorage.toggle(ctx, "t0")
+        PlannerStorage.toggle(ctx, "t1")
+        journal.edit().putString("actions", "[damaged").commit()
+        assertEquals(2, actions().length())
+        assertEquals("[damaged", journal.getString("quarantinedActions", null))
+        assertTrue(task(PlannerStorage.load(ctx), 0).getBoolean("isDone"))
+        assertTrue(task(PlannerStorage.load(ctx), 1).getBoolean("isDone"))
+    }
+
+    @Test fun rapidActionsAndLargePageSetsRemainConsistent() {
+        publish(fixture(count = 1000))
+        repeat(20) { PlannerStorage.toggle(ctx, "t0") }
+        PlannerStorage.toggle(ctx, "t999")
+        val state = PlannerStorage.load(ctx)
+        assertFalse(task(state).getBoolean("isDone"))
+        assertTrue(task(state, 999).getBoolean("isDone"))
+        val rows = PlannerStorage.rows(state!!)
+        for (size in 2..7) {
+            val pages = PlannerStorage.pages(rows, size)
+            assertEquals(1000, pages.flatten().count { !it.isHeader })
+            assertTrue(pages.all { it.size <= size })
+        }
+    }
+
     @Test fun pagesClampAndWrapAndWidgetActuallyInflates() {
         PlannerStorage.changePage(ctx, -1)
         assertEquals(0, actions().length())
@@ -202,6 +266,31 @@ class PlannerAndroidTest {
         due("deleted")
         snapshot.edit().remove(key).commit()
         due("t1")
+    }
+
+    @Test fun damagedSnapshotDoesNotConsumeRecentDueReminder() {
+        val record = JSONObject().put("at", System.currentTimeMillis() - 1000)
+            .put("token", "due").put("title", "sample")
+        reminders.edit().putString("t0", record.toString()).commit()
+        snapshot.edit().remove(key).commit()
+        ReminderScheduler.fire(ctx, "t0", "due")
+        assertTrue(reminders.contains("t0"))
+        assertNull(notice(tag = "t0"))
+        publish(fixture())
+        ReminderScheduler.fire(ctx, "t0", "due")
+        eventually { notice(tag = "t0") != null }
+        assertFalse(reminders.contains("t0"))
+    }
+
+    @Test fun reconciliationRepairsMissingAlarmWithoutRearmingUnchangedOnes() {
+        val at = System.currentTimeMillis() + 360000
+        val plan = listOf(mapOf<String, Any>("id" to "t0", "at" to at, "title" to "sample"))
+        ReminderScheduler.reconcile(ctx, plan)
+        val first = token("t0")
+        ReminderScheduler.reconcile(ctx, plan)
+        assertEquals(first, token("t0"))
+        ReminderScheduler.reconcile(ctx, emptyList())
+        assertEquals(0, ReminderScheduler.count(ctx))
     }
 
     @Test fun bootAndClockChangeRestoreFutureReminder() {

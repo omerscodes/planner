@@ -9,6 +9,6 @@ class ReminderReceiver : BroadcastReceiver() {
         if (intent.action != ReminderScheduler.ACTION) return
         val id = intent.getStringExtra(ReminderScheduler.EXTRA_ID) ?: return
         val token = intent.getStringExtra(ReminderScheduler.EXTRA_TOKEN) ?: return
-        ReminderScheduler.fire(context, id, token)
+        PlannerRefresh.attempt("reminder delivery") { ReminderScheduler.fire(context, id, token) }
     }
 }
