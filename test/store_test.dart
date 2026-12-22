@@ -492,7 +492,8 @@ void main() {
       expect(text, contains('Tasks: 11 (0 done)'));
       expect(text, contains('Categories: 3'));
       expect(text, contains('Shared snapshot: 11 tasks'));
-      expect(text, contains('Daily Tasks 06:00'));
+      expect(text, contains('Resets: 06:00'));
+      expect(text, isNot(contains('Daily Tasks')));
     });
   });
 

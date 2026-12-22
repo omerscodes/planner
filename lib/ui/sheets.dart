@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
 
 import '../format.dart';
@@ -544,6 +545,13 @@ class _SettingsSheet extends StatelessWidget {
             value: store.hideTaskTitles,
             onChanged: store.setHideTaskTitles,
           ),
+          if (defaultTargetPlatform == TargetPlatform.android)
+            ListTile(
+              leading: const Icon(Icons.notifications_outlined),
+              title: const Text('Android notification settings'),
+              subtitle: const Text('Allow notifications and lock-screen access'),
+              onTap: store.openNotificationSettings,
+            ),
           const Divider(),
           ListTile(
             leading: const Icon(Icons.info_outline),
@@ -566,7 +574,7 @@ class _SettingsSheet extends StatelessWidget {
                 context: context,
                 builder: (ctx) => AlertDialog(
                   title: const Text('Diagnostics'),
-                  content: SelectableText(text),
+                  content: SingleChildScrollView(child: SelectableText(text)),
                   actions: [
                     TextButton(
                       onPressed: () => Clipboard.setData(ClipboardData(text: text)),

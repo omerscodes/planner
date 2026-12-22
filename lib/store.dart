@@ -149,11 +149,14 @@ class PlannerStore extends ChangeNotifier {
     final now = _now();
     final resets = categories
         .where((c) => c.resetHour != null)
-        .map((c) => '${c.title} ${c.resetHour.toString().padLeft(2, '0')}:00${c.carryOver ? '' : ' (no carry over)'}')
+        .map((c) => '${c.resetHour.toString().padLeft(2, '0')}:00${c.carryOver ? '' : ' (no carry over)'}')
         .join(', ');
     final pending = tasks
         .where((t) => !t.isDone && t.reminderAt != null && t.reminderAt!.isAfter(now))
         .length;
+    final native = defaultTargetPlatform == TargetPlatform.android
+        ? await _lock.diagnostics()
+        : <String, String>{};
     return [
       'Tasks: ${tasks.length} (${completed.length} done)',
       'Categories: ${categories.length}',
@@ -162,8 +165,13 @@ class PlannerStore extends ChangeNotifier {
       'Lock Screen card: ${lockScreen ? 'on' : 'off'}',
       'Shared snapshot: ${snap == null ? 'missing' : '${snap.tasks.length} tasks, updated ${snap.updatedAt}'}',
       'Page: $currentPage',
+      if (defaultTargetPlatform == TargetPlatform.android && native.isEmpty)
+        'Native diagnostics unavailable',
+      for (final entry in native.entries) '${entry.key}: ${entry.value}',
     ].join('\n');
   }
+
+  Future<void> openNotificationSettings() => _lock.notificationSettings();
 
   Future<void> _init() async {
     await _bridge.init();
@@ -190,7 +198,10 @@ class PlannerStore extends ChangeNotifier {
     ready = true;
     notifyListeners();
     await _publish();
-    if (lockScreen) await _lock.start();
+    if (lockScreen) await _lock.start(requestPermission: false);
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      await _reminders.restorePending();
+    }
   }
 
   /// Call when the app returns to the foreground.
@@ -203,7 +214,7 @@ class PlannerStore extends ChangeNotifier {
     }
     try {
       await _apply(_dailyReset);
-      if (lockScreen) await _lock.start();
+      if (lockScreen) await _lock.start(requestPermission: false);
     } catch (e, st) {
       _report('resume', e, st); // never let a lifecycle callback throw
     }

@@ -187,7 +187,10 @@ object PlannerStorage {
             manager.cancel(pending)
             return
         }
-        val cats = load(ctx)?.optJSONArray("categories") ?: return
+        val cats = load(ctx)?.optJSONArray("categories") ?: run {
+            manager.cancel(pending)
+            return
+        }
         var earliest = Long.MAX_VALUE
         val now = System.currentTimeMillis()
         for (i in 0 until cats.length()) {

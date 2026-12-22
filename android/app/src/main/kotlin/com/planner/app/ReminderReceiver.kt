@@ -8,7 +8,7 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ReminderScheduler.ACTION) return
         val id = intent.getStringExtra(ReminderScheduler.EXTRA_ID) ?: return
-        val title = intent.getStringExtra(ReminderScheduler.EXTRA_TITLE) ?: "Task"
-        ReminderScheduler.fire(context, id, title)
+        val token = intent.getStringExtra(ReminderScheduler.EXTRA_TOKEN) ?: return
+        ReminderScheduler.fire(context, id, token)
     }
 }

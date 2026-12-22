@@ -24,6 +24,14 @@ class ReminderBridge {
     }
   }
 
+  Future<void> restorePending() async {
+    try {
+      await _channel.invokeMethod<bool>('restore');
+    } catch (_) {
+      // No native Android channel (iOS, tests or desktop).
+    }
+  }
+
   Future<void> cancel(String id) async {
     try {
       await _channel.invokeMethod<bool>('cancel', {'id': id});

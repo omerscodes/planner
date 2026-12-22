@@ -35,6 +35,9 @@ for pattern in ("kotlin/**/MainActivity.kt", "java/**/MainActivity.*"):
         f.unlink()  # template activity lives in another package
 copy_dir(src / "android/app/src/main/kotlin", main / "kotlin")
 copy_dir(src / "android/app/src/main/res", main / "res")
+tests = src / "android/app/src/androidTest"
+if tests.is_dir():
+    copy_dir(tests, app / "android/app/src/androidTest")
 
 # 3) Gradle ----------------------------------------------------------------
 gradle = next(
@@ -47,6 +50,12 @@ text = gradle.read_text()
 text = re.sub(r"""(namespace\s*=?\s*)(["'])[^"']*\2""", rf'\1"{APP_ID}"', text)
 text = re.sub(r"""(applicationId\s*=?\s*)(["'])[^"']*\2""", rf'\1"{APP_ID}"', text)
 text = re.sub(r"(minSdk(?:Version)?\s*=?\s*)(?:flutter\.minSdkVersion|\d+)", r"\g<1>26", text)
+if "androidx.test.runner.AndroidJUnitRunner" not in text:
+    runner = ('testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"'
+              if gradle.suffix == ".kts" else 'testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"')
+    text, n = re.subn(r"(defaultConfig\s*\{)", rf"\1\n        {runner}", text, count=1)
+    if n != 1:
+        sys.exit("defaultConfig not found")
 if "core-ktx" not in text:
     kts = gradle.suffix == ".kts"
     dep = 'implementation("androidx.core:core-ktx:1.13.1")' if kts else "implementation 'androidx.core:core-ktx:1.13.1'"
@@ -55,6 +64,13 @@ if "core-ktx" not in text:
         text = text[: m.end()] + f"\n    {dep}" + text[m.end():]
     else:
         text += f"\n\ndependencies {{\n    {dep}\n}}\n"
+if "androidx.test.ext:junit" not in text:
+    deps = ("androidx.test:runner:1.6.2", "androidx.test.ext:junit:1.2.1", "androidx.test:rules:1.6.1")
+    lines = "\n".join(
+        f'    androidTestImplementation("{d}")' if gradle.suffix == ".kts"
+        else f"    androidTestImplementation '{d}'" for d in deps
+    )
+    text += "\n\ndependencies {\n" + lines + "\n}\n"
 gradle.write_text(text)
 
 # 4) Manifest --------------------------------------------------------------
@@ -83,10 +99,18 @@ if ".PlannerWidgetProvider" not in m:
         <receiver android:name=".PlannerBootReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     """
     m = m.replace("</application>", receivers + "</application>", 1)
+for action in ("TIME_SET", "TIMEZONE_CHANGED", "MY_PACKAGE_REPLACED"):
+    tag = f'<action android:name="android.intent.action.{action}" />'
+    if tag not in m:
+        boot = '<action android:name="android.intent.action.BOOT_COMPLETED" />'
+        m = m.replace(boot, boot + "\n                " + tag, 1)
 if 'android:name=".MainActivity"' not in m:
     sys.exit("manifest activity is not .MainActivity; check the template")
 manifest.write_text(m)

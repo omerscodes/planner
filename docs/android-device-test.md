@@ -1,0 +1,41 @@
+# Phase 3 — Android physical-phone acceptance
+
+The CI emulator is a reference Android device, not a Samsung/Xiaomi/etc. Native tests run only on a disposable emulator. Do not run the instrumentation fixture suite on a real phone with personal Planner data.
+
+## Install the correct build
+
+1. In the Planner GitHub repository, open **Actions → CI → latest successful Phase 3 run → Artifacts → planner-debug-apk**. Sign in if GitHub requires it.
+2. Download and extract the ZIP on the Android phone, then open app-debug.apk. Use a trusted Files app; permit installation from that app temporarily if Android asks. Turn the permission back off afterwards. Do not disable security protections.
+3. Alternatively, install with Android SDK platform-tools on a computer via `adb install -r app-debug.apk`. If an existing app has a different signing key, installation may fail. Do not uninstall or clear data to fix this until you have preserved any important data.
+4. Launch Planner. Record the phone model, Android version, build/run ID and whether notification permission is granted. Use sample tasks, not sensitive tasks.
+
+## Required checks
+
+| ID | Action | Expected result |
+|---|---|---|
+| A01 | Launch; create a list and 10 sample tasks; edit, complete, undo, delete and restore a task | Correct list/counts, no dupes, undo restores expected item. |
+| A02 | Switch theme, accent and custom title, close from Recents, reopen | Tasks and settings persist. |
+| A03 | Enable airplane mode; add/edit tasks, restart app | Local actions work offline and survive restart. |
+| W01 | Long-press home screen → Widgets → Planner; place and resize to 4×4 or larger | Widget loads; text is legible; no clipping at intended size. |
+| W02 | Tap a widget checkmark twice without opening app, then toggle another task | Native actions appear promptly, final states match app on return. |
+| W03 | Create >7 visible rows; page up/down at boundaries; test collapsed lists | No blank or unreachable pages; arrows and titles clear. |
+| L01 | App profile/settings → Lock Screen card → Allow notifications; lock phone | Card appears if system permits lock-screen notifications. Expand if needed. |
+| L02 | Check an item and press Next on lock screen, then unlock and open app | If OS permits locked interactions, action persists once; otherwise device may require unlock. |
+| L03 | Turn on Hide task titles; check widget, expanded card, and reminder | Generic task labels; verify list names/custom app title are still visible as intended. |
+| L04 | Block Planner notifications in system settings, reopen diagnostics, then re-enable and return | Diagnostics shows blocked status; card reappears after allowing and reopening. |
+| R01 | Schedule sample reminder 5–10 min ahead and leave app | One notification around due time; inexact scheduling can be delayed by Android. |
+| R02 | Edit reminder to later time, or delete/complete task before due; keep screen off | No obsolete notification; current reminder only. |
+| R03 | Schedule a reminder far enough ahead, reboot, unlock, wait | Pending future reminder restored; Android may delay it. |
+| D01 | Create custom list with reset at next local hour, mark one task done and leave one open; test carry-over on/off | When app/widget refreshes after boundary, completed resets once; incomplete remains or moves to Tasks per setting. |
+| D02 | Repeat across normal midnight or a time-zone change; avoid changing clock if phone needs correct time | No duplicate resets; new local schedule respected. Reminders retain scheduled instant. |
+| B01 | Swipe away app, screen off 30+ min; check widget/card and reminders | Background remains functional subject to OS restrictions. |
+| B02 | Repeat with normal battery saver on (do not change optimizations initially) | Record actual delays or failed actions; OEM policy can restrict background delivery. |
+| B03 | Force stop in Android app settings, then explicitly reopen | Android intentionally suspends alarms/background until launch; tasks survive and future alarms are restored on reopening. |
+| P01 | Use app for 10 min with 50+ sample tasks, scroll rapidly, test large font/display scaling | Responsive interactions; no crash, substantial clipping, excessive heat or obvious drain. |
+| P02 | Leave phone overnight with normal usage; review Settings → Battery → Planner | Record observed battery consumption and background restrictions; compare with normal baseline. |
+
+## Report back
+
+In Planner, open profile → **Diagnostics → Copy**. Share the output, phone model/OS, test ID, exact steps, expected vs actual, screenshot/video if helpful and clock time for reminder failures. The new diagnostics contain counts, notification/channel state and Android API version, not task or list titles. Avoid sharing real task contents or logs containing personal data. Do not clear storage or uninstall until data is preserved.
+
+The physical acceptance gate is not passed until these checks are performed on a real phone. Do not claim exact alarm delivery; Android inexact alarms and secure lock-screen interactions are system/OEM dependent. 

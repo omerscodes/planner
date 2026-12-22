@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# CI-only: uses an empty, disposable emulator, never someone's device.
+set -euo pipefail
+app="$1"
+out="$2"
+mkdir -p "$out"
+trap 'adb logcat -d -t 2000 >"$out/logcat.txt" || true' EXIT
+adb install -r "$app/build/app/outputs/flutter-apk/app-debug.apk"
+adb shell am start -W -n com.planner.app/.MainActivity | tee "$out/launch.txt"
+# Wait for the seeded Flutter home, not merely for the Activity to start.
+wait_for_home() {
+  for attempt in $(seq 1 18); do
+    adb shell uiautomator dump /sdcard/planner-window.xml >/dev/null 2>&1 || true
+    adb pull /sdcard/planner-window.xml "$out/window.xml" >/dev/null 2>&1 || true
+    if grep -q 'Important Tasks' "$out/window.xml" 2>/dev/null &&
+       grep -q 'Daily Tasks' "$out/window.xml" 2>/dev/null &&
+       adb shell pidof com.planner.app >/dev/null; then
+      return 0
+    fi
+    sleep 2
+  done
+  echo "Flutter home did not become visible"
+  adb exec-out screencap -p > "$out/launch-failed.png"
+  return 1
+}
+wait_for_home
+adb exec-out screencap -p > "$out/first-launch.png"
+adb shell am force-stop com.planner.app
+rm -f "$out/window.xml"
+adb shell rm -f /sdcard/planner-window.xml
+adb shell am start -W -n com.planner.app/.MainActivity | tee "$out/relaunch.txt"
+wait_for_home
+adb exec-out screencap -p > "$out/relaunch.png"
+# Native suite operates on test-only fixtures and resets its own preferences.
+adb shell am force-stop com.planner.app
+cd "$app/android"
+./gradlew :app:connectedDebugAndroidTest --stacktrace | tee "$out/native-tests.txt"

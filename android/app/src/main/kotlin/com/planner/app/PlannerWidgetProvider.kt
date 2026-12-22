@@ -21,6 +21,10 @@ class PlannerWidgetProvider : AppWidgetProvider() {
         PlannerStorage.scheduleResetRefresh(context)
     }
 
+    override fun onDisabled(context: Context) {
+        PlannerStorage.scheduleResetRefresh(context)
+    }
+
     companion object {
         private val ROW = intArrayOf(R.id.row0, R.id.row1, R.id.row2, R.id.row3, R.id.row4, R.id.row5, R.id.row6)
         private val CHK = intArrayOf(R.id.chk0, R.id.chk1, R.id.chk2, R.id.chk3, R.id.chk4, R.id.chk5, R.id.chk6)
@@ -48,6 +52,11 @@ class PlannerWidgetProvider : AppWidgetProvider() {
         }
 
         private fun render(ctx: Context, mgr: AppWidgetManager, widgetId: Int) {
+            mgr.updateAppWidget(widgetId, buildViews(ctx))
+        }
+
+        /** Shared rendering path for the widget host and device tests. */
+        fun buildViews(ctx: Context): RemoteViews {
             val v = RemoteViews(ctx.packageName, R.layout.widget_planner)
             val state = PlannerStorage.load(ctx)
             val rows = state?.let { PlannerStorage.rows(it) } ?: emptyList()
@@ -122,7 +131,7 @@ class PlannerWidgetProvider : AppWidgetProvider() {
                 )
             }
 
-            mgr.updateAppWidget(widgetId, v)
+            return v
         }
     }
 }

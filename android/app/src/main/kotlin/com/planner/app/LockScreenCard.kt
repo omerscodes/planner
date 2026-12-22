@@ -23,8 +23,8 @@ import androidx.core.content.ContextCompat
 /** Persistent, lock-screen-visible task card (ongoing notification, VISIBILITY_PUBLIC, IMPORTANCE_LOW). */
 object LockScreenCard {
     const val PAGE_SIZE = 5
-    private const val CHANNEL_ID = "planner_lock_card"
-    private const val NOTIF_ID = 4201
+    const val CHANNEL_ID = "planner_lock_card"
+    const val NOTIF_ID = 4201
     private const val PREFS = "planner_lock"
     private const val KEY_ENABLED = "enabled"
 
@@ -40,13 +40,13 @@ object LockScreenCard {
     fun isEnabled(ctx: Context) = prefs(ctx).getBoolean(KEY_ENABLED, false)
 
     fun enable(ctx: Context) {
-        prefs(ctx).edit().putBoolean(KEY_ENABLED, true).apply()
+        prefs(ctx).edit().putBoolean(KEY_ENABLED, true).commit()
         show(ctx)
         PlannerStorage.scheduleResetRefresh(ctx)
     }
 
     fun disable(ctx: Context) {
-        prefs(ctx).edit().putBoolean(KEY_ENABLED, false).apply()
+        prefs(ctx).edit().putBoolean(KEY_ENABLED, false).commit()
         NotificationManagerCompat.from(ctx).cancel(NOTIF_ID)
         PlannerStorage.scheduleResetRefresh(ctx)
     }
@@ -81,10 +81,10 @@ object LockScreenCard {
 
     @SuppressLint("MissingPermission")
     fun show(ctx: Context) {
+        ensureChannel(ctx)
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
-        ensureChannel(ctx)
 
         val state = PlannerStorage.load(ctx)
         val rows = state?.let { PlannerStorage.rows(it) } ?: emptyList()

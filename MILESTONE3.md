@@ -21,6 +21,9 @@ Add to `AndroidManifest.xml` (the `<uses-permission>` lines go above `<applicati
 <receiver android:name=".PlannerBootReceiver" android:exported="false">
     <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.TIME_SET" />
+        <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
     </intent-filter>
 </receiver>
 ```
