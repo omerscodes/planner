@@ -42,15 +42,18 @@ object LockScreenCard {
     fun enable(ctx: Context) {
         prefs(ctx).edit().putBoolean(KEY_ENABLED, true).apply()
         show(ctx)
+        PlannerStorage.scheduleResetRefresh(ctx)
     }
 
     fun disable(ctx: Context) {
         prefs(ctx).edit().putBoolean(KEY_ENABLED, false).apply()
         NotificationManagerCompat.from(ctx).cancel(NOTIF_ID)
+        PlannerStorage.scheduleResetRefresh(ctx)
     }
 
     fun refresh(ctx: Context) {
         if (isEnabled(ctx)) show(ctx)
+        PlannerStorage.scheduleResetRefresh(ctx)
     }
 
     private fun ensureChannel(ctx: Context) {

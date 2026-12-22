@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -19,9 +20,12 @@ class PlannerDb {
   Future<PlannerTxn> get _ops async => PlannerTxn._(await _database, clock);
 
   /// Set when an unreadable database file was set aside and replaced by a fresh
-  /// one. The damaged file (and its -wal/-shm sidecars) stays next to it as
-  /// `<name>.corrupt.<ms>` for manual recovery.
+  /// one. The damaged file and any sidecars still present after SQLite closes
+  /// are saved next to it as `<name>.corrupt.<ms>` for manual recovery.
+  /// SQLite itself may remove an invalid WAL during open/close.
   String? quarantinedAs;
+  bool restoredFromBackup = false;
+  String? _filePath;
 
   Future<Database>? _opening;
 
@@ -40,20 +44,29 @@ class PlannerDb {
 
   Future<Database> _openRecovering() async {
     final file = path ?? p.join(await getDatabasesPath(), 'planner.db');
+    _filePath = file;
     Database? d;
     try {
       d = await _open(file);
       await _checkIntegrity(d);
+      await _restoreIfEmpty(d, file);
       return d;
     } catch (e) {
       // Only a damaged file is replaced. Anything else (locked, disk full,
       // permissions) is rethrown: the data may be fine and a retry can work.
+      // Do not move a database while its handle is still open.
+      await d?.close();
       if (!_looksCorrupt(e) || file == inMemoryDatabasePath) rethrow;
-      try {
-        await d?.close();
-      } catch (_) {}
       await _quarantine(file);
-      return _open(file);
+      final recovered = await _open(file);
+      try {
+        await _checkIntegrity(recovered);
+        await _restoreIfEmpty(recovered, file);
+        return recovered;
+      } catch (_) {
+        await recovered.close();
+        rethrow;
+      }
     }
   }
 
@@ -78,20 +91,121 @@ class PlannerDb {
   }
 
   Future<void> _quarantine(String file) async {
-    final target = '$file.corrupt.${clock().millisecondsSinceEpoch}';
-    for (final suffix in const ['', '-wal', '-shm', '-journal']) {
-      final f = File('$file$suffix');
-      try {
-        if (await f.exists()) await f.rename('$target$suffix');
-      } catch (_) {
-        // Could not move it. A damaged file (or a stale sidecar) left in place
-        // would block or corrupt the new database, so remove it instead.
+    // Move the main file last: if preserving a sidecar fails, leave the main
+    // file in place. SQLite may already have removed invalid sidecars itself.
+    const suffixes = ['-wal', '-shm', '-journal', ''];
+    final base = '$file.corrupt.${clock().millisecondsSinceEpoch}';
+    var target = base;
+    var serial = 0;
+    // A repeated recovery or a clock rollback must not overwrite a previous
+    // quarantine (including a backup that consists of sidecars only).
+    while (true) {
+      var occupied = false;
+      for (final suffix in suffixes) {
+        if (await FileSystemEntity.type('$target$suffix', followLinks: false) !=
+            FileSystemEntityType.notFound) {
+          occupied = true;
+          break;
+        }
+      }
+      if (!occupied) break;
+      target = '$base.${++serial}';
+    }
+
+    final moved = <String>[];
+    try {
+      for (final suffix in suffixes) {
+        final source = File('$file$suffix');
+        if (suffix.isNotEmpty && !await source.exists()) continue;
+        await source.rename('$target$suffix');
+        moved.add(suffix);
+      }
+    } catch (_) {
+      // Never delete a file on quarantine failure. Restore any moved sidecars
+      // if possible; if restoration also fails, keep the archived bytes.
+      for (final suffix in moved.reversed) {
         try {
-          await f.delete();
+          await File('$target$suffix').rename('$file$suffix');
         } catch (_) {}
       }
+      rethrow;
     }
     quarantinedAs = target;
+  }
+
+  /// Close a test or explicitly retired database before moving its files.
+  Future<void> close() async {
+    final opening = _opening;
+    if (opening != null) await opening;
+    final current = _db;
+    _db = null;
+    await current?.close();
+  }
+
+  /// Save a consistent local checkpoint to one of two independently replaced slots.
+  Future<void> checkpoint() async {
+    final d = await _database;
+    final file = _filePath;
+    if (file == null || file == inMemoryDatabasePath) return;
+    final previous = await _readBackups(file);
+    final generation = previous.isEmpty ? 1 : previous.first.generation + 1;
+    final data = await d.transaction((txn) async {
+      return {
+        'format': 1,
+        'generation': generation,
+        'categories': await txn.query('categories'),
+        'tasks': await txn.query('tasks'),
+        'meta': await txn.query('meta'),
+      };
+    });
+    // Never checkpoint a half-initialized database.
+    if (_Backup.parse(data) == null) return;
+    final destination = '$file.backup.${generation % 2}.json';
+    final temporary = File('$destination.tmp');
+    await temporary.writeAsString(jsonEncode(data), flush: true);
+    await temporary.rename(destination);
+  }
+
+  Future<List<_Backup>> _readBackups(String file) async {
+    if (file == inMemoryDatabasePath) return [];
+    final valid = <_Backup>[];
+    for (var slot = 0; slot < 2; slot++) {
+      final candidate = File('$file.backup.$slot.json');
+      if (!await candidate.exists()) continue;
+      try {
+        final backup = _Backup.parse(jsonDecode(await candidate.readAsString()));
+        if (backup != null) valid.add(backup);
+      } catch (_) {
+        // An unreadable checkpoint cannot replace a healthy database.
+      }
+    }
+    valid.sort((a, b) => b.generation.compareTo(a.generation));
+    return valid;
+  }
+
+  Future<void> _restoreIfEmpty(Database d, String file) async {
+    if (file == inMemoryDatabasePath) return;
+    // A normal existing database always wins over checkpoints.
+    if ((await d.query('meta', where: 'key = ?', whereArgs: ['seeded'])).isNotEmpty ||
+        (await d.query('tasks', limit: 1)).isNotEmpty ||
+        (await d.query('categories', limit: 1)).isNotEmpty) return;
+    final backups = await _readBackups(file);
+    if (backups.isEmpty) return;
+    final backup = backups.first;
+    await d.transaction((txn) async {
+      final batch = txn.batch();
+      for (final row in backup.categories) {
+        batch.insert('categories', row);
+      }
+      for (final row in backup.tasks) {
+        batch.insert('tasks', row);
+      }
+      for (final row in backup.meta) {
+        batch.insert('meta', row, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      await batch.commit(noResult: true);
+    });
+    restoredFromBackup = true;
   }
 
   Future<Database> _open(String dbPath) async {
@@ -159,6 +273,15 @@ class PlannerDb {
 
   Future<void> setMeta(String key, String value) async =>
       (await _ops).setMeta(key, value);
+
+  Future<void> forgetNativeReceipts(List<String> ids) async {
+    if (ids.isEmpty) return;
+    await transaction((txn) async {
+      for (final id in ids) {
+        await txn.deleteMeta('nativeAction_$id');
+      }
+    });
+  }
 
   /// Runs [action] atomically: if it throws, nothing it wrote is kept.
   ///
@@ -249,7 +372,12 @@ class PlannerTxn {
   Future<void> deleteTask(String id) =>
       _e.delete('tasks', where: 'id = ?', whereArgs: [id]);
 
-  Future<void> deleteDoneTasks() => _e.delete('tasks', where: 'isDone = 1');
+  Future<void> deleteDoneTasks() => _e.delete('tasks',
+      where: 'isDone = 1 AND categoryId NOT IN '
+          '(SELECT id FROM categories WHERE resetHour IS NOT NULL)');
+
+  Future<void> deleteMeta(String key) async =>
+      _e.delete('meta', where: 'key = ?', whereArgs: [key]);
 
   Future<void> deleteCategory(String id) =>
       _e.delete('categories', where: 'id = ?', whereArgs: [id]);
@@ -262,5 +390,43 @@ class PlannerTxn {
   Future<void> setMeta(String key, String value) async {
     await _e.insert('meta', {'key': key, 'value': value},
         conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+}
+
+/// Versioned, validated internal backup. Re-encode rows through the models to
+/// reject malformed data and avoid injecting unknown columns during restore.
+class _Backup {
+  _Backup(this.generation, this.categories, this.tasks, this.meta);
+  final int generation;
+  final List<Map<String, Object?>> categories, tasks, meta;
+
+  static _Backup? parse(Object? raw) {
+    try {
+      final json = raw as Map;
+      if (json['format'] != 1 || json['generation'] is! int ||
+          (json['generation'] as int) < 1) return null;
+      final categories = (json['categories'] as List)
+          .map((r) => Category.fromRow(Map<String, Object?>.from(r as Map)).toRow())
+          .toList();
+      final tasks = (json['tasks'] as List)
+          .map((r) => Task.fromRow(Map<String, Object?>.from(r as Map)).toRow())
+          .toList();
+      final meta = (json['meta'] as List).map((r) {
+        final row = r as Map;
+        return <String, Object?>{'key': row['key'] as String,
+          'value': row['value'] as String?};
+      }).toList();
+      final catIds = categories.map((r) => r['id']).toSet();
+      if (!catIds.containsAll(['important', 'daily', 'tasks']) ||
+          catIds.length != categories.length ||
+          tasks.map((r) => r['id']).toSet().length != tasks.length ||
+          meta.map((r) => r['key']).toSet().length != meta.length ||
+          !meta.any((r) => r['key'] == 'seeded' && r['value'] == '1')) {
+        return null;
+      }
+      return _Backup(json['generation'] as int, categories, tasks, meta);
+    } catch (_) {
+      return null;
+    }
   }
 }

@@ -55,6 +55,23 @@ class HomePage extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (store.operationError != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+                    child: Material(
+                      color: Theme.of(context).colorScheme.secondaryContainer,
+                      borderRadius: BorderRadius.circular(12),
+                      child: ListTile(
+                        dense: true,
+                        title: Text(store.operationError!),
+                        trailing: IconButton(
+                          tooltip: 'Dismiss message',
+                          onPressed: store.dismissOperationError,
+                          icon: const Icon(Icons.close),
+                        ),
+                      ),
+                    ),
+                  ),
                 Expanded(
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
@@ -321,7 +338,7 @@ class TaskRow extends StatelessWidget {
         color: Colors.red.withAlpha(217),
         child: const Icon(Icons.delete_outline, color: Colors.white),
       ),
-      onDismissed: (_) => store.deleteTask(task.id),
+      onDismissed: (_) => deleteWithUndo(context, store, task.id),
       child: Padding(
         padding: const EdgeInsets.only(left: 6, right: 14),
         child: Row(
@@ -397,5 +414,28 @@ class TaskRow extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Keep the actual committed task available to undo accidental deletion.
+Future<void> deleteWithUndo(BuildContext context, PlannerStore store, String id) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final deleted = await store.deleteTask(id);
+    if (deleted == null || !messenger.mounted) return;
+    messenger.showSnackBar(SnackBar(
+      content: const Text('Task deleted'),
+      action: SnackBarAction(label: 'Undo', onPressed: () async {
+        try {
+          await store.restoreTask(deleted);
+        } catch (_) {
+          if (messenger.mounted) messenger.showSnackBar(
+              const SnackBar(content: Text('Could not restore task. Please try again.')));
+        }
+      }),
+    ));
+  } catch (_) {
+    if (messenger.mounted) messenger.showSnackBar(
+        const SnackBar(content: Text('Could not delete task. Please try again.')));
   }
 }

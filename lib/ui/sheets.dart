@@ -69,6 +69,7 @@ class _TaskSheetState extends State<_TaskSheet> {
   DateTime? _due;
   DateTime? _rem;
   String? _error;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -127,9 +128,10 @@ class _TaskSheetState extends State<_TaskSheet> {
     });
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_saving) return;
     final title = _title.text.trim();
-    if (title.isEmpty) return;
+    if (title.isEmpty) { setState(() => _error = "Enter a task title"); return; }
     final rem = _rem;
     final e = widget.editing;
     if (rem != null && !rem.isAfter(DateTime.now()) && rem != e?.reminderAt) {
@@ -137,8 +139,10 @@ class _TaskSheetState extends State<_TaskSheet> {
       return;
     }
     final tag = _tag.text.trim().isEmpty ? null : _tag.text.trim();
+    setState(() { _saving = true; _error = null; });
+    try {
     if (e == null) {
-      widget.store.addTask(
+      await widget.store.addTask(
         title: title,
         categoryId: _categoryId,
         important: _important,
@@ -147,7 +151,7 @@ class _TaskSheetState extends State<_TaskSheet> {
         tag: tag,
       );
     } else {
-      widget.store.updateTask(
+      await widget.store.updateTask(
         e.id,
         title: title,
         categoryId: _categoryId,
@@ -157,7 +161,12 @@ class _TaskSheetState extends State<_TaskSheet> {
         tag: tag,
       );
     }
-    Navigator.pop(context);
+    if (mounted) Navigator.pop(context);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not save task. Please try again.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -250,8 +259,8 @@ class _TaskSheetState extends State<_TaskSheet> {
           Align(
             alignment: Alignment.centerRight,
             child: FilledButton(
-              onPressed: _submit,
-              child: Text(editing ? 'Save' : 'Add task'),
+              onPressed: _saving ? null : _submit,
+              child: Text(_saving ? 'Saving…' : (editing ? 'Save' : 'Add task')),
             ),
           ),
         ],
@@ -301,7 +310,7 @@ class _CompletedSheet extends StatelessWidget {
                     if (done.isNotEmpty)
                       TextButton(
                           onPressed: store.clearCompleted,
-                          child: const Text('Clear all')),
+                          child: const Text('Clear non-recurring')),
                   ],
                 ),
               ),
@@ -333,7 +342,7 @@ class _CompletedSheet extends StatelessWidget {
                             ),
                             IconButton(
                               icon: Icon(Icons.delete_outline, color: t.subtext),
-                              onPressed: () => store.deleteTask(task.id),
+                              onPressed: () => deleteWithUndo(context, store, task.id),
                             ),
                           ],
                         ),
@@ -624,8 +633,13 @@ class _ListEditorState extends State<_ListEditor> {
     super.dispose();
   }
 
-  void _save() {
-    widget.store.updateList(
+  bool _saving = false;
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+    await widget.store.updateList(
       widget.category.id,
       title: _name.text,
       iconId: _icon,
@@ -633,7 +647,13 @@ class _ListEditorState extends State<_ListEditor> {
       resetHour: _reset ? _hour : null,
       carryOver: _carry,
     );
-    Navigator.pop(context);
+    if (mounted) Navigator.pop(context);
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save list. Please try again.')));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _delete() async {
@@ -762,7 +782,7 @@ class _ListEditorState extends State<_ListEditor> {
                   child: const Text('Delete list', style: TextStyle(color: Colors.redAccent)),
                 ),
               const Spacer(),
-              FilledButton(onPressed: _save, child: const Text('Save')),
+              FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Saving…' : 'Save')),
             ],
           ),
         ],

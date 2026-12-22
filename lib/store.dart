@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:characters/characters.dart';
 import 'package:flutter/foundation.dart' hide Category;
 
@@ -35,7 +37,20 @@ class PlannerStore extends ChangeNotifier {
   final LockScreenBridge _lock = LockScreenBridge();
 
   List<Category> categories = [];
-  List<Task> tasks = [];
+  List<Task> _tasks = [];
+  final Set<String> _pendingDeletes = {};
+  List<Task> get tasks =>
+      _tasks.where((t) => !_pendingDeletes.contains(t.id)).toList();
+  String? operationError;
+  final Set<String> _nativeAcks = {};
+  final Random _random = Random.secure();
+  String _uniqueId(String prefix, int stamp) => '${prefix}_${stamp}_' +
+      List.generate(4, (_) => _random.nextInt(1 << 30).toRadixString(16).padLeft(8, '0')).join();
+
+  void dismissOperationError() {
+    operationError = null;
+    notifyListeners();
+  }
   int currentPage = 0;
   bool lockScreen = false;
 
@@ -109,9 +124,13 @@ class PlannerStore extends ChangeNotifier {
       _log('[planner] $where failed: ${_describe(e, st)}');
 
   void _noteDbRecovery() {
-    if (_db.quarantinedAs == null || recoveries.contains('database')) return;
+    if ((_db.quarantinedAs == null && !_db.restoredFromBackup) ||
+        recoveries.contains('database')) return;
     recoveries.add('database');
-    _log('[planner] recovered: unreadable database was set aside and replaced');
+    operationError = _db.restoredFromBackup
+        ? 'Recovered tasks and settings from a local backup.'
+        : 'Database damaged. Original files were preserved; no valid backup was found.';
+    _log('[planner] recovered: ${_db.restoredFromBackup ? 'backup restored' : 'unreadable database set aside'}');
   }
 
   /// Completes when every mutation queued so far has finished (for example
@@ -159,8 +178,15 @@ class PlannerStore extends ChangeNotifier {
       _applyText(k, await _db.getMeta('text_$k') ?? _textDefaults[k]!);
     }
     await _reconcile();
+    await _reconcileNativeActions();
     await _dailyReset();
     await _reload();
+    if (_db.restoredFromBackup) {
+      for (final t in _tasks) {
+        if (t.reminderAt != null) await _syncReminder(t);
+      }
+    }
+    await _checkpoint();
     ready = true;
     notifyListeners();
     await _publish();
@@ -185,7 +211,7 @@ class PlannerStore extends ChangeNotifier {
 
   Future<void> _reload() async {
     categories = await _db.categories();
-    tasks = await _db.tasks();
+    _tasks = await _db.tasks();
     currentPage = int.tryParse(await _db.getMeta('currentPage') ?? '') ?? 0;
   }
 
@@ -198,18 +224,47 @@ class PlannerStore extends ChangeNotifier {
     await _publish();
   }
 
+  Future<void> _checkpoint() async {
+    try {
+      await _db.checkpoint();
+    } catch (e, st) {
+      operationError = 'Saved locally, but the backup could not be updated.';
+      _report('backup', e, st);
+      notifyListeners();
+    }
+  }
+
   Future<void> _publish() async {
+    final resetDays = <String, String?>{
+      for (final c in categories) c.id: await _db.getMeta('lastReset_${c.id}'),
+    };
     final json = WidgetSyncBridge.encode(
       updatedAt: _now(),
       currentPage: currentPage,
       categories: categories,
-      tasks: tasks,
+      tasks: _tasks,
+      resetDays: resetDays,
+      appliedNativeActions: _nativeAcks.toList(),
       appTitle: appTitle,
       hideTaskTitles: hideTaskTitles,
     );
-    await _bridge.write(json);
-    await _db.setMeta('lastWrittenJson', json);
-    if (lockScreen) await _lock.refresh();
+    try {
+      await _bridge.write(json);
+      await _db.setMeta('lastWrittenJson', json);
+      if (_nativeAcks.isNotEmpty) {
+        final ids = _nativeAcks.toList();
+        await _bridge.acknowledgeNativeActions(ids);
+        _nativeAcks.removeAll(ids);
+        await _db.forgetNativeReceipts(ids);
+      }
+      if (lockScreen) await _lock.refresh();
+    } catch (e, st) {
+      // The authoritative DB write is already committed. Keep receipts and
+      // journal entries until the next successful publish; do not re-add tasks.
+      operationError = 'Saved locally, but widget sync could not finish. It will retry.';
+      _report('widget sync', e, st);
+      notifyListeners();
+    }
   }
 
   /// If the shared snapshot differs from what the app last wrote, a widget or
@@ -246,6 +301,65 @@ class PlannerStore extends ChangeNotifier {
     }
   }
 
+  /// Apply persisted Android actions in order, with a receipt committed in
+  /// the same transaction as each change. A crash before acknowledgment
+  /// cannot replay an old toggle over a newer app edit.
+  Future<void> _reconcileNativeActions() async {
+    List<Map<String, dynamic>> actions;
+    try {
+      actions = await _bridge.readNativeActions();
+    } catch (e, st) {
+      operationError = 'Widget changes could not be read. They will retry.';
+      _report('native journal read', e, st);
+      notifyListeners();
+      return;
+    }
+    if (actions.isEmpty) return;
+    final changed = <Task>[];
+    final accepted = <String>[];
+    await _db.transaction((txn) async {
+      for (final a in actions) {
+        final id = a['id'];
+        if (id is! String || id.isEmpty || id.length > 100) {
+          throw const FormatException('Invalid journal ID');
+        }
+        final key = 'nativeAction_$id';
+        if (await txn.getMeta(key) == null) {
+          final kind = a['kind'];
+          if (kind == 'done' && a['taskId'] is String && a['done'] is bool) {
+            for (final t in await txn.tasks()) {
+              if (t.id == a['taskId'] && t.isDone != a['done']) {
+                final next = t.copyWith(isDone: a['done'] as bool);
+                await txn.saveTasks([next]);
+                changed.add(next);
+                break;
+              }
+            }
+          } else if (kind == 'page' && a['page'] is int) {
+            await txn.setMeta('currentPage', '${max(0, a['page'] as int)}');
+          } else if (kind == 'reset' && a['categoryId'] is String &&
+              a['day'] is String && a['hour'] is int &&
+              RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(a['day'] as String)) {
+            for (final c in await txn.categories()) {
+              if (c.id == a['categoryId'] && c.resetHour == a['hour']) {
+                changed.addAll(await _resetCategory(txn, c, a['day'] as String));
+                break;
+              }
+            }
+          } else {
+            throw const FormatException('Unknown journal action');
+          }
+          await txn.setMeta(key, '1');
+        }
+        accepted.add(id);
+      }
+    });
+    _nativeAcks.addAll(accepted);
+    for (final t in changed) {
+      await _syncReminder(t);
+    }
+  }
+
   // ------------------------------------------------------------- daily reset
 
   String _dayKey(DateTime now, int hour) {
@@ -275,36 +389,54 @@ class PlannerStore extends ChangeNotifier {
     final now = _now();
     // One transaction: the "reset done" marker and the task changes it stands
     // for are saved together or not at all.
+    final changed = <Task>[];
     await _db.transaction((txn) async {
-      Map<String, Task>? byId; // loaded once, and only if some list resets
       for (final c in await txn.categories()) {
         final hour = c.resetHour;
-        if (hour == null) continue;
-        final key = _dayKey(now, hour);
-        final metaKey = 'lastReset_${c.id}';
-        final last = await txn.getMeta(metaKey);
-        if (last != null && key.compareTo(last) <= 0) continue;
-        await txn.setMeta(metaKey, key);
-        if (last == null) continue;
-
-        byId ??= {for (final t in await txn.tasks()) t.id: t};
-        final changed = <Task>[];
-        for (final t in byId.values) {
-          if (t.categoryId != c.id) continue;
-          if (t.isDone) {
-            changed.add(t.copyWith(isDone: false));
-          } else if (!c.carryOver && c.id != 'tasks') {
-            changed.add(t.copyWith(categoryId: 'tasks'));
-          }
-        }
-        if (changed.isNotEmpty) {
-          await txn.saveTasks(changed);
-          for (final t in changed) {
-            byId[t.id] = t; // keep the cache current for later lists
-          }
-        }
+        if (hour != null) changed.addAll(await _resetCategory(txn, c, _dayKey(now, hour)));
       }
     });
+    for (final t in changed) {
+      if (t.reminderAt != null) await _syncReminder(t);
+    }
+  }
+
+  Future<List<Task>> _resetCategory(PlannerTxn txn, Category c, String day) async {
+    final metaKey = 'lastReset_${c.id}';
+    final last = await txn.getMeta(metaKey);
+    if (last != null && day.compareTo(last) <= 0) return [];
+    await txn.setMeta(metaKey, day);
+    if (last == null) return [];
+    final changed = <Task>[];
+    for (final t in await txn.tasks()) {
+      if (t.categoryId != c.id) continue;
+      if (t.isDone) {
+        changed.add(t.copyWith(isDone: false));
+      } else if (!c.carryOver && c.id != 'tasks') {
+        changed.add(t.copyWith(categoryId: 'tasks'));
+      }
+    }
+    if (changed.isNotEmpty) await txn.saveTasks(changed);
+    return changed;
+  }
+
+  /// Called periodically only while foregrounded; avoid writing every tick.
+  Future<void> checkDailyReset() async {
+    if (!ready) return;
+    try {
+      final now = _now();
+      for (final c in categories) {
+        final hour = c.resetHour;
+        if (hour == null) continue;
+        final last = await _db.getMeta('lastReset_${c.id}');
+        if (last == null || _dayKey(now, hour).compareTo(last) > 0) {
+          await onResume();
+          return;
+        }
+      }
+    } catch (e, st) {
+      _report('foreground reset', e, st);
+    }
   }
 
   // --------------------------------------------------------------- mutations
@@ -318,7 +450,9 @@ class PlannerStore extends ChangeNotifier {
     // The tail never carries an error: one failed mutation must not block the
     // ones queued behind it. The caller still gets its own error through `run`.
     _pending = run.catchError((Object e, StackTrace st) {
+      operationError = 'Could not save a change. Please try again.';
       _report('mutation', e, st);
+      notifyListeners();
     });
     return run;
   }
@@ -327,12 +461,15 @@ class PlannerStore extends ChangeNotifier {
     // A widget or lock-screen tap may have changed the shared snapshot since
     // the app last wrote it. Merge that first so this write can't undo it.
     await _reconcile();
+    await _reconcileNativeActions();
     await _reload();
     await work();
     // A native tap that landed while the work ran is merged before this
     // snapshot is written, so publishing can't overwrite it.
     await _reconcile();
+    await _reconcileNativeActions();
     await _reload();
+    await _checkpoint();
     notifyListeners();
     await _publish();
   }
@@ -394,10 +531,13 @@ class PlannerStore extends ChangeNotifier {
             submitted.difference(prev).abs() < _duplicateWindow) {
           return; // the same task submitted again by a double tap
         }
+        if (title.trim().isEmpty || !categories.any((c) => c.id == categoryId)) {
+          throw ArgumentError('Invalid task or list');
+        }
         final stamp = _stamp();
         final now = DateTime.fromMicrosecondsSinceEpoch(stamp, isUtc: true);
         final task = Task(
-          id: 't_$stamp',
+          id: _uniqueId('t', stamp),
           title: title,
           categoryId: categoryId,
           createdAt: now,
@@ -432,6 +572,9 @@ class PlannerStore extends ChangeNotifier {
         final ti = tasks.indexWhere((t) => t.id == id);
         if (ti < 0) return;
         final t = tasks[ti];
+        if (title.trim().isEmpty || !categories.any((c) => c.id == categoryId)) {
+          throw ArgumentError('Invalid task or list');
+        }
         final updated = t.copyWith(
           title: title,
           categoryId: categoryId,
@@ -449,12 +592,32 @@ class PlannerStore extends ChangeNotifier {
 
   /// Removes the row from memory first: a swiped Dismissible must leave the
   /// tree on the next frame, before the database round trip finishes.
-  Future<void> deleteTask(String id) async {
-    tasks = tasks.where((t) => t.id != id).toList();
+  Future<Task?> deleteTask(String id) async {
+    if (!_pendingDeletes.add(id)) return null;
+    Task? deleted;
     notifyListeners();
-    await _reminders.cancel(id);
-    await _apply(() => _db.deleteTask(id));
+    try {
+      await _apply(() async {
+        for (final t in _tasks) {
+          if (t.id == id) { deleted = t; break; }
+        }
+        await _db.deleteTask(id);
+        await _reminders.cancel(id);
+      });
+      return deleted;
+    } finally {
+      _pendingDeletes.remove(id);
+      notifyListeners();
+    }
   }
+
+  Future<void> restoreTask(Task deleted) => _apply(() async {
+    if (_tasks.any((t) => t.id == deleted.id)) return;
+    final restored = categories.any((c) => c.id == deleted.categoryId)
+        ? deleted : deleted.copyWith(categoryId: 'tasks');
+    await _db.saveTasks([restored]);
+    await _syncReminder(restored);
+  });
 
   Future<void> clearCompleted() => _apply(() => _db.deleteDoneTasks());
 
@@ -469,7 +632,7 @@ class PlannerStore extends ChangeNotifier {
         final now = _stamp();
         await _db.saveCategories([
           Category(
-            id: 'c_$now',
+            id: _uniqueId('c', now),
             title: title.trim().isEmpty ? 'New list' : title.trim().characters.take(30).toString(),
             sortOrder: categories.length,
             iconId: 'folder',
@@ -494,7 +657,7 @@ class PlannerStore extends ChangeNotifier {
         final c = categories[ci];
         if (c.isSystemDefault) return;
         final moved = [
-          for (final t in tasks.where((t) => t.categoryId == id))
+          for (final t in _tasks.where((t) => t.categoryId == id))
             t.copyWith(categoryId: 'tasks'),
         ];
         final rest = [...categories.where((x) => x.id != id)];
@@ -545,14 +708,13 @@ class PlannerStore extends ChangeNotifier {
         });
       });
 
-  Future<void> setAccent(String id) async {
+  Future<void> setAccent(String id) => _apply(() async {
     if (!swatches.any((s) => s.id == id)) return;
-    accentId = id;
     await _db.setMeta('accent', id);
-    notifyListeners();
-  }
+    accentId = id;
+  });
 
-  Future<void> setText(String key, String value) async {
+  Future<void> setText(String key, String value) => _apply(() async {
     final def = _textDefaults[key];
     if (def == null) return;
     var v = value.trim();
@@ -560,50 +722,43 @@ class PlannerStore extends ChangeNotifier {
     v = v.characters.take(40).toString();
     await _db.setMeta('text_$key', v);
     _applyText(key, v);
-    notifyListeners();
-    if (key == 'appTitle') await _publish();
-  }
+  });
 
-  Future<void> resetTexts() async {
-    for (final e in _textDefaults.entries) {
-      await _db.setMeta('text_${e.key}', e.value);
-      _applyText(e.key, e.value);
-    }
-    notifyListeners();
-    await _publish();
-  }
-
-  Future<void> setThemeMode(String mode) async {
-    if (mode != 'system' && mode != 'light' && mode != 'dark') return;
-    themeMode = mode;
-    await _db.setMeta('themeMode', mode);
-    notifyListeners();
-  }
-
-  /// Turns title hiding on or off. Runs in the mutation queue, so the shared
-  /// snapshot is republished afterwards, and every pending reminder is
-  /// scheduled again with the text that now applies.
-  Future<void> setHideTaskTitles(bool value) {
-    if (value == hideTaskTitles) return Future<void>.value();
-    return _apply(() async {
-      await _db.setMeta('hideTaskTitles', value ? '1' : '0');
-      hideTaskTitles = value;
-      for (final t in tasks) {
-        if (t.reminderAt != null) await _syncReminder(t);
+  Future<void> resetTexts() => _apply(() async {
+    await _db.transaction((txn) async {
+      for (final e in _textDefaults.entries) {
+        await txn.setMeta('text_${e.key}', e.value);
       }
     });
-  }
+    for (final e in _textDefaults.entries) {
+      _applyText(e.key, e.value);
+    }
+  });
 
-  Future<void> setLockScreen(bool value) async {
-    lockScreen = value;
+  Future<void> setThemeMode(String mode) => _apply(() async {
+    if (mode != 'system' && mode != 'light' && mode != 'dark') return;
+    await _db.setMeta('themeMode', mode);
+    themeMode = mode;
+  });
+
+  Future<void> setHideTaskTitles(bool value) => _apply(() async {
+    if (value == hideTaskTitles) return;
+    await _db.setMeta('hideTaskTitles', value ? '1' : '0');
+    hideTaskTitles = value;
+    for (final t in _tasks) {
+      if (t.reminderAt != null) await _syncReminder(t);
+    }
+  });
+
+  Future<void> setLockScreen(bool value) => _apply(() async {
     await _db.setMeta('lockScreen', value ? '1' : '0');
-    notifyListeners();
+    lockScreen = value;
     if (value) {
       await _lock.start();
     } else {
       await _lock.stop();
     }
-  }
+  });
 
   // -------------------------------------------------------------------- seed
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'palette.dart';
@@ -19,21 +21,39 @@ class PlannerApp extends StatefulWidget {
 
 class _PlannerAppState extends State<PlannerApp> with WidgetsBindingObserver {
   final store = PlannerStore();
+  Timer? _resetTimer;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    store.init();
+    unawaited(store.init());
+    _startResetTimer();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) store.onResume();
+    if (state == AppLifecycleState.resumed) {
+      _startResetTimer();
+      unawaited(store.onResume());
+    } else {
+      _resetTimer?.cancel();
+      // Best effort only; the OS can suspend immediately. Database commits
+      // and native journal receipts remain durable independently of this.
+      unawaited(store.flush());
+    }
+  }
+
+  void _startResetTimer() {
+    _resetTimer?.cancel();
+    _resetTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      unawaited(store.checkDailyReset());
+    });
   }
 
   @override
   void dispose() {
+    _resetTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     store.dispose();
     super.dispose();
