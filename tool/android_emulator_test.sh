@@ -31,7 +31,10 @@ adb shell rm -f /sdcard/planner-window.xml
 adb shell am start -W -n com.planner.app/.MainActivity | tee "$out/relaunch.txt"
 wait_for_home
 adb exec-out screencap -p > "$out/relaunch.png"
-# Native suite operates on test-only fixtures and resets its own preferences.
+# The release-shaped Flutter APK and Gradle instrumented APK may have different
+# debug certificates. Uninstall ONLY on this disposable CI emulator to allow
+# connectedDebugAndroidTest to install its own isolated fixtures.
 adb shell am force-stop com.planner.app
+adb uninstall com.planner.app
 cd "$app/android"
 ./gradlew :app:connectedDebugAndroidTest --stacktrace | tee "$out/native-tests.txt"

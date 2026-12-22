@@ -1,0 +1,71 @@
+name: Android screen captures
+
+on:
+  push:
+    branches:
+      - feature/android-phase3-device-qa
+    paths:
+      - 'tool/android_preview.py'
+      - '.github/workflows/android-preview.yml'
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Optional CI run ID containing planner-debug-apk'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve source APK
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_RUN: ${{ inputs.run_id }}
+        run: |
+          run_id="$REQUESTED_RUN"
+          if [ -z "$run_id" ]; then
+            run_id=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name=planner-debug-apk -f per_page=100 | jq -r --arg branch "$GITHUB_REF_NAME" '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == $branch)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+          fi
+          [[ "$run_id" =~ ^[0-9]+$ ]]
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "Using app from CI run $run_id"
+          mkdir -p "$RUNNER_TEMP/planner-screenshots"
+          echo "$run_id" > "$RUNNER_TEMP/planner-screenshots/source-run.txt"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: planner-debug-apk
+          run-id: ${{ steps.source.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/planner-preview-apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Capture running Android app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: adb install "$RUNNER_TEMP/planner-preview-apk/app-debug.apk" && python3 "$GITHUB_WORKSPACE/tool/android_preview.py" "$RUNNER_TEMP/planner-screenshots"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: planner-android-screenshots
+          path: ${{ runner.temp }}/planner-screenshots
+          if-no-files-found: error
