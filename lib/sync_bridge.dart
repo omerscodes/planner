@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' hide Category;
+import 'package:flutter/services.dart';
 import 'package:home_widget/home_widget.dart';
 
 import 'models.dart';
@@ -34,6 +36,27 @@ class Snapshot {
 class WidgetSyncBridge {
   static const key = 'planner_state_json';
   static const appGroup = 'group.com.planner.app';
+  static const _journal = MethodChannel('com.planner.app/journal');
+
+  /// Native Android operations remain durable until SQLite and the published
+  /// snapshot both reflect them. iOS retains its legacy snapshot reconciliation.
+  Future<List<Map<String, dynamic>>> readNativeActions() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return [];
+    try {
+      final raw = await _journal.invokeMethod<String>('read');
+      if (raw == null) throw StateError('Native journal unavailable');
+      return (jsonDecode(raw) as List)
+          .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } on MissingPluginException {
+      return [];
+    }
+  }
+
+  Future<void> acknowledgeNativeActions(List<String> ids) async {
+    if (ids.isEmpty) return;
+    final ok = await _journal.invokeMethod<bool>('ack', {'ids': ids});
+    if (ok != true) throw StateError('Native journal acknowledgment failed');
+  }
 
   /// Version of the shared JSON contract written by [encode].
   static const schemaVersion = 1;
@@ -65,12 +88,15 @@ class WidgetSyncBridge {
 
   Future<void> write(String json) async {
     try {
-      await HomeWidget.saveWidgetData<String>(key, json);
+      final saved = await HomeWidget.saveWidgetData<String>(key, json);
+      if (saved == false) throw StateError('Widget snapshot was not saved');
       await HomeWidget.updateWidget(
         iOSName: 'PlannerWidget', // WidgetKit `kind`
         androidName: 'PlannerWidgetProvider', // class in com.planner.app
       );
-    } catch (_) {}
+    } on MissingPluginException {
+      // Desktop and tests have no native widget channel.
+    }
   }
 
   Future<String?> read() async {
@@ -88,12 +114,22 @@ class WidgetSyncBridge {
     required List<Task> tasks,
     String appTitle = 'Planner',
     bool hideTaskTitles = false,
+    Map<String, String?> resetDays = const {},
+    List<String> appliedNativeActions = const [],
   }) =>
       jsonEncode({
         'schemaVersion': schemaVersion,
+        'appliedNativeActions': appliedNativeActions,
         'updatedAt': isoUtc(updatedAt),
         'currentPage': currentPage,
-        'categories': categories.map((c) => c.toJson()).toList(),
+        'categories': [
+          for (final c in categories) {
+            ...c.toJson(),
+            'resetHour': c.resetHour,
+            'carryOver': c.carryOver,
+            'lastResetDay': resetDays[c.id],
+          },
+        ],
         'tasks': [
           for (final t in tasks)
             {...t.toJson(), if (hideTaskTitles) 'title': hiddenTaskTitle},

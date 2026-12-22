@@ -2,10 +2,17 @@ package com.planner.app
 
 import android.content.Context
 import org.json.JSONObject
+import org.json.JSONArray
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Intent
+import android.util.Log
+import java.util.Calendar
+import java.util.UUID
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 
 data class WidgetRow(
     val isHeader: Boolean,
@@ -21,18 +28,119 @@ object PlannerStorage {
     private const val KEY = "planner_state_json"
     const val PAGE_SIZE = 7
 
+    // The snapshot is written only by Flutter. These operations are durable
+    // and independent of snapshot publication, including after process death.
+    private const val JOURNAL_PREFS = "planner_native_journal"
+    private const val JOURNAL_KEY = "actions"
+    private fun journalPrefs(ctx: Context) =
+        ctx.getSharedPreferences(JOURNAL_PREFS, Context.MODE_PRIVATE)
+
+    private fun journal(ctx: Context) =
+        JSONArray(journalPrefs(ctx).getString(JOURNAL_KEY, "[]") ?: "[]")
+
+    private fun saveJournal(ctx: Context, actions: JSONArray) {
+        check(journalPrefs(ctx).edit().putString(JOURNAL_KEY, actions.toString()).commit()) {
+            "Could not persist Planner actions"
+        }
+    }
+
+    @Synchronized
+    fun readJournal(ctx: Context): String = journal(ctx).toString()
+
+    @Synchronized
+    fun acknowledge(ctx: Context, ids: List<String>) {
+        val accepted = ids.toHashSet()
+        val old = journal(ctx)
+        val remaining = JSONArray()
+        for (i in 0 until old.length()) {
+            val action = old.getJSONObject(i)
+            if (action.optString("id") !in accepted) remaining.put(action)
+        }
+        saveJournal(ctx, remaining)
+    }
+
+    private fun action(kind: String) =
+        JSONObject().put("id", UUID.randomUUID().toString()).put("kind", kind)
+
+    private fun apply(state: JSONObject, a: JSONObject) {
+        val tasks = state.optJSONArray("tasks") ?: JSONArray()
+        when (a.optString("kind")) {
+            "done" -> {
+                for (i in 0 until tasks.length()) {
+                    val t = tasks.getJSONObject(i)
+                    if (t.optString("id") == a.optString("taskId")) {
+                        t.put("isDone", a.getBoolean("done"))
+                        break
+                    }
+                }
+            }
+            "page" -> state.put("currentPage", a.getInt("page"))
+            "reset" -> {
+                val cats = state.optJSONArray("categories") ?: return
+                for (i in 0 until cats.length()) {
+                    val c = cats.getJSONObject(i)
+                    val id = c.optString("id")
+                    if (id != a.optString("categoryId") ||
+                        c.optInt("resetHour", -1) != a.optInt("hour", -2)) continue
+                    val day = a.getString("day")
+                    val prior = c.optString("lastResetDay", "")
+                    if (prior.isNotEmpty() && day <= prior) continue
+                    c.put("lastResetDay", day)
+                    if (prior.isEmpty()) continue
+                    for (j in 0 until tasks.length()) {
+                        val t = tasks.getJSONObject(j)
+                        if (t.optString("categoryId") != id) continue
+                        if (t.optBoolean("isDone")) t.put("isDone", false)
+                        else if (id != "tasks" && !c.optBoolean("carryOver", true)) {
+                            t.put("categoryId", "tasks")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun dayKey(hour: Int): String {
+        val date = Calendar.getInstance()
+        if (date.get(Calendar.HOUR_OF_DAY) < hour) date.add(Calendar.DAY_OF_YEAR, -1)
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(date.time)
+    }
+
+    @Synchronized
     fun load(ctx: Context): JSONObject? {
         val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
             ?: return null
-        return try { JSONObject(raw) } catch (e: Exception) { null }
-    }
-
-    private fun save(ctx: Context, obj: JSONObject) {
-        val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
-        fmt.timeZone = TimeZone.getTimeZone("UTC")
-        obj.put("updatedAt", fmt.format(Date()))
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY, obj.toString()).commit()
+        return try {
+            val state = JSONObject(raw)
+            val actions = journal(ctx)
+            val applied = state.optJSONArray("appliedNativeActions") ?: JSONArray()
+            val accepted = (0 until applied.length()).map { applied.getString(it) }.toHashSet()
+            for (i in 0 until actions.length()) {
+                val a = actions.getJSONObject(i)
+                if (a.optString("id") !in accepted) apply(state, a)
+            }
+            val cats = state.optJSONArray("categories") ?: JSONArray()
+            var added = false
+            for (i in 0 until cats.length()) {
+                val c = cats.getJSONObject(i)
+                val hour = c.optInt("resetHour", -1)
+                if (hour !in 0..23) continue
+                val day = dayKey(hour)
+                val last = c.optString("lastResetDay", "")
+                if (last.isEmpty() || day > last) {
+                    val a = action("reset").put("categoryId", c.getString("id"))
+                        .put("hour", hour).put("day", day)
+                    actions.put(a)
+                    apply(state, a)
+                    added = true
+                }
+            }
+            if (added) saveJournal(ctx, actions)
+            state
+        } catch (e: Exception) {
+            Log.w("Planner", "Could not load widget state: " + e.javaClass.simpleName)
+            null
+        }
     }
 
     /** The title the user chose in the app (falls back to "Planner"). */
@@ -41,29 +149,61 @@ object PlannerStorage {
         return if (t.isEmpty()) "Planner" else t
     }
 
+    @Synchronized
     fun toggle(ctx: Context, taskId: String) {
         val state = load(ctx) ?: return
         val tasks = state.optJSONArray("tasks") ?: return
         for (i in 0 until tasks.length()) {
             val t = tasks.getJSONObject(i)
             if (t.optString("id") == taskId) {
-                t.put("isDone", !t.optBoolean("isDone", false))
-                // Merge stamps: the app keeps the newer copy of each task.
-                t.put("revision", t.optInt("revision", 0) + 1)
-                t.put("updatedAt", System.currentTimeMillis())
-                save(ctx, state)
+                val done = !t.optBoolean("isDone", false)
+                val next = journal(ctx).put(action("done").put("taskId", taskId).put("done", done))
+                saveJournal(ctx, next)
                 return
             }
         }
     }
 
+    @Synchronized
     fun changePage(ctx: Context, delta: Int, size: Int = PAGE_SIZE, wrap: Boolean = false) {
         val state = load(ctx) ?: return
         val count = pageCount(rows(state), size)
         val cur = state.optInt("currentPage", 0).coerceIn(0, count - 1)
         val next = cur + delta
-        state.put("currentPage", if (wrap) Math.floorMod(next, count) else next.coerceIn(0, count - 1))
-        save(ctx, state)
+        val page = if (wrap) Math.floorMod(next, count) else next.coerceIn(0, count - 1)
+        if (page != cur) saveJournal(ctx, journal(ctx).put(action("page").put("page", page)))
+    }
+
+    /** A best-effort inexact reset refresh while a widget or card is enabled. */
+    fun scheduleResetRefresh(ctx: Context) {
+        val manager = ctx.getSystemService(AlarmManager::class.java)
+        val intent = Intent(ctx, PlannerActionReceiver::class.java)
+            .setAction(PlannerActionReceiver.ACTION_RESET_REFRESH)
+        val pending = PendingIntent.getBroadcast(ctx, 93, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val widgets = AppWidgetManager.getInstance(ctx)
+            .getAppWidgetIds(ComponentName(ctx, PlannerWidgetProvider::class.java))
+        if (widgets.isEmpty() && !LockScreenCard.isEnabled(ctx)) {
+            manager.cancel(pending)
+            return
+        }
+        val cats = load(ctx)?.optJSONArray("categories") ?: return
+        var earliest = Long.MAX_VALUE
+        val now = System.currentTimeMillis()
+        for (i in 0 until cats.length()) {
+            val hour = cats.getJSONObject(i).optInt("resetHour", -1)
+            if (hour !in 0..23) continue
+            val at = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, hour)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                if (timeInMillis <= now) add(Calendar.DAY_OF_YEAR, 1)
+            }
+            earliest = minOf(earliest, at.timeInMillis)
+        }
+        if (earliest == Long.MAX_VALUE) manager.cancel(pending)
+        else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, earliest, pending)
     }
 
     /** A heading is never the last row of a page unless nothing follows it. */

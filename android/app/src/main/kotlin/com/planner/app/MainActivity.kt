@@ -14,6 +14,24 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
 
+        MethodChannel(messenger, "com.planner.app/journal").setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "read" -> result.success(PlannerStorage.readJournal(applicationContext))
+                    "ack" -> {
+                        val ids = call.argument<List<String>>("ids") ?: emptyList()
+                        PlannerStorage.acknowledge(applicationContext, ids)
+                        PlannerWidgetProvider.refreshAll(applicationContext)
+                        LockScreenCard.refresh(applicationContext)
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.error("journal", e.javaClass.simpleName, null)
+            }
+        }
+
         MethodChannel(messenger, "com.planner.app/lockscreen").setMethodCallHandler { call, result ->
             when (call.method) {
                 "start" -> {

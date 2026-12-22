@@ -52,6 +52,7 @@ object ReminderScheduler {
     fun cancel(ctx: Context, id: String) {
         prefs(ctx).edit().remove(id).apply()
         ctx.getSystemService(AlarmManager::class.java).cancel(pending(ctx, id, ""))
+        NotificationManagerCompat.from(ctx).cancel(id.hashCode())
     }
 
     /** Alarms are cleared on reboot; call from the boot receiver. */
@@ -75,7 +76,7 @@ object ReminderScheduler {
             val t = tasks.getJSONObject(i)
             if (t.optString("id") == id) return t.optBoolean("isDone", false)
         }
-        return false
+        return true // deleted task: do not deliver a stale reminder
     }
 
     @SuppressLint("MissingPermission")
@@ -90,11 +91,13 @@ object ReminderScheduler {
         val open = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.let {
             PendingIntent.getActivity(ctx, 2, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
+        val shownTitle = if (PlannerStorage.load(ctx)?.optBoolean("hideTaskTitles") == true) "Task reminder" else title
         val n = NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_planner)
             .setContentTitle("Reminder")
-            .setContentText(title)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(title))
+            .setContentText(shownTitle)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(shownTitle))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .apply { open?.let { setContentIntent(it) } }

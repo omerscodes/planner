@@ -18,6 +18,7 @@ class PlannerWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         ids.forEach { render(context, manager, it) }
+        PlannerStorage.scheduleResetRefresh(context)
     }
 
     companion object {
@@ -30,6 +31,7 @@ class PlannerWidgetProvider : AppWidgetProvider() {
             val mgr = AppWidgetManager.getInstance(context)
             val ids = mgr.getAppWidgetIds(ComponentName(context, PlannerWidgetProvider::class.java))
             ids.forEach { render(context, mgr, it) }
+            PlannerStorage.scheduleResetRefresh(context)
         }
 
         private fun actionIntent(

@@ -27,6 +27,31 @@ class FakeBridge extends WidgetSyncBridge {
   Future<String?> read() async => stored;
 }
 
+/// Stand-in for Android's persistent journal (it never edits the snapshot).
+class JournalBridge extends FakeBridge {
+  final actions = <Map<String, dynamic>>[];
+  bool failAck = false;
+  void Function()? duringWrite;
+
+  @override
+  Future<List<Map<String, dynamic>>> readNativeActions() async =>
+      actions.map((a) => Map<String, dynamic>.from(a)).toList();
+
+  @override
+  Future<void> acknowledgeNativeActions(List<String> ids) async {
+    if (failAck) throw StateError('ack interrupted');
+    actions.removeWhere((a) => ids.contains(a['id']));
+  }
+
+  @override
+  Future<void> write(String json) async {
+    final hook = duringWrite;
+    duringWrite = null;
+    hook?.call();
+    await super.write(json);
+  }
+}
+
 /// A database that always fails, to check the startup error path.
 class BrokenDb extends PlannerDb {
   @override
@@ -1110,6 +1135,164 @@ void main() {
       await s.setHideTaskTitles(false);
       expect(r.lastTitle[dentist], 'Secret dentist');
       expect(r.lastTitle[bank], 'Secret bank');
+    });
+  });
+
+  group('phase 2 Android reliability', () {
+    PlannerStore make(FakeBridge bridge, PlannerDb db) {
+      clock = DateTime(2026, 11, 22, 10);
+      return PlannerStore(db: db, bridge: bridge, reminders: FakeReminders(),
+          now: () => clock);
+    }
+    Map<String, dynamic> done(String id, String taskId, bool value) =>
+        {'id': id, 'kind': 'done', 'taskId': taskId, 'done': value};
+
+    test('tap during publish remains durable until the next reconcile', () async {
+      final b = JournalBridge();
+      final s = make(b, PlannerDb(path: inMemoryDatabasePath));
+      await s.init();
+      b.duringWrite = () => b.actions.add(done('during-write', 't_seed_3', true));
+      await s.addTask(title: 'Concurrent addition', categoryId: 'tasks');
+      expect(b.actions, hasLength(1));
+      await s.onResume();
+      expect(task(s, 't_seed_3').isDone, isTrue);
+      expect(b.actions, isEmpty);
+      expect(s.tasks.any((t) => t.title == 'Concurrent addition'), isTrue);
+    });
+
+    test('failed acknowledgment and restart cannot replay a stale completion', () async {
+      final b = JournalBridge();
+      final db = PlannerDb(path: inMemoryDatabasePath);
+      final first = make(b, db);
+      await first.init();
+      b.failAck = true;
+      b.actions.add(done('once', 't_seed_3', true));
+      await first.onResume();
+      expect(task(first, 't_seed_3').isDone, isTrue);
+      expect(b.actions, hasLength(1));
+      await first.toggleTask('t_seed_3'); // later app action wins
+      final restarted = make(b, db);
+      b.failAck = false;
+      await restarted.init();
+      expect(task(restarted, 't_seed_3').isDone, isFalse);
+      expect(b.actions, isEmpty);
+    });
+
+    test('native reset followed by completion survives app resume', () async {
+      final b = JournalBridge();
+      final s = make(b, PlannerDb(path: inMemoryDatabasePath));
+      await s.init();
+      await s.toggleTask('t_seed_3');
+      clock = DateTime(2026, 11, 23, 7);
+      b.actions.addAll([
+        {'id':'reset-1', 'kind':'reset','categoryId':'daily','hour':6,'day':'2026-11-23'},
+        done('post-reset', 't_seed_3', true),
+      ]);
+      await s.onResume();
+      expect(task(s, 't_seed_3').isDone, isTrue);
+      expect(b.actions, isEmpty);
+      await s.onResume();
+      expect(task(s, 't_seed_3').isDone, isTrue);
+    });
+
+    test('foreground reset and clear completed preserve repeating tasks', () async {
+      final s = await newStore();
+      await s.toggleTask('t_seed_3');
+      await s.toggleTask('t_seed_7');
+      await s.clearCompleted();
+      expect(task(s, 't_seed_3').isDone, isTrue);
+      expect(s.tasks.any((t) => t.id == 't_seed_7'), isFalse);
+      clock = DateTime(2026, 11, 23, 7);
+      await s.checkDailyReset();
+      expect(task(s, 't_seed_3').isDone, isFalse);
+    });
+
+    test('undo restores a deleted task without overwriting a later task', () async {
+      final s = await newStore();
+      final previous = task(s, 't_seed_7');
+      final deleted = await s.deleteTask(previous.id);
+      expect(deleted, isNotNull);
+      await s.restoreTask(deleted!);
+      await s.restoreTask(deleted);
+      expect(s.tasks.where((t) => t.id == previous.id), hasLength(1));
+      expect(task(s, previous.id).title, previous.title);
+      expect(task(s, previous.id).tagLabel, previous.tagLabel);
+    });
+
+    test('task ids remain unique across restarts on a frozen clock', () async {
+      final db = PlannerDb(path: inMemoryDatabasePath);
+      final first = make(FakeBridge(), db);
+      await first.init();
+      await first.addTask(title: 'First', categoryId: 'tasks');
+      final second = make(FakeBridge(), db);
+      await second.init();
+      await second.addTask(title: 'Second', categoryId: 'tasks');
+      expect(second.tasks.any((t) => t.title == 'First'), isTrue);
+      expect(second.tasks.any((t) => t.title == 'Second'), isTrue);
+      expect(second.tasks.map((t) => t.id).toSet(), hasLength(second.tasks.length));
+    });
+
+    test('queued title edit cannot overwrite a pending native completion', () async {
+      final b = JournalBridge();
+      final s = make(b, PlannerDb(path: inMemoryDatabasePath));
+      await s.init();
+      b.actions.add(done('first', 't_seed_3', true));
+      await s.setText('appTitle', 'My planner');
+      expect(task(s, 't_seed_3').isDone, isTrue);
+      expect(b.actions, isEmpty);
+      expect(jsonDecode(b.stored!)['appTitle'], 'My planner');
+    });
+
+    test('corrupt database restores full private task data and settings', () async {
+      final dir = await Directory.systemTemp.createTemp('planner_backup');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = '${dir.path}/planner.db';
+      final db = PlannerDb(path: file);
+      final a = make(FakeBridge(), db);
+      await a.init();
+      await a.addCategory('Private list');
+      final category = a.categories.last.id;
+      await a.addTask(title: 'Private title', categoryId: category, tag: 'Personal',
+        due: DateTime(2026, 12, 1), reminderAt: DateTime(2026, 11, 25, 10));
+      await a.setHideTaskTitles(true);
+      await a.setText('appTitle', 'My app');
+      await db.close();
+      await File(file).writeAsBytes(List<int>.generate(4096, (i) => (i * 7 + 3) % 251));
+      final recovered = PlannerDb(path: file);
+      final b = make(FakeBridge(), recovered);
+      await b.init();
+      expect(b.ready, isTrue);
+      expect(recovered.restoredFromBackup, isTrue);
+      expect(b.hideTaskTitles, isTrue);
+      expect(b.appTitle, 'My app');
+      final t = b.tasks.singleWhere((t) => t.title == 'Private title');
+      expect(t.categoryId, category);
+      expect(t.tagLabel, 'Personal');
+      expect(t.dueDate, DateTime(2026, 12, 1));
+      expect(t.reminderAt, DateTime(2026, 11, 25, 10));
+      await recovered.close();
+    });
+
+    test('invalid newest checkpoint falls back to previous valid slot', () async {
+      final dir = await Directory.systemTemp.createTemp('planner_backup');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = '${dir.path}/planner.db';
+      final db = PlannerDb(path: file);
+      final a = make(FakeBridge(), db);
+      await a.init(); // generation 1
+      await a.addTask(title: 'Keep this', categoryId: 'tasks'); // generation 2
+      await a.addTask(title: 'Latest change', categoryId: 'tasks'); // generation 3
+      await db.close();
+      await File('$file.backup.1.json').writeAsString('corrupt backup');
+      await File(file).writeAsBytes(List<int>.generate(4096, (i) => (i * 7 + 3) % 251));
+      final restored = PlannerDb(path: file);
+      final b = make(FakeBridge(), restored);
+      await b.init();
+      expect(b.ready, isTrue);
+      expect(restored.restoredFromBackup, isTrue);
+      expect(b.tasks.any((t) => t.title == 'Keep this'), isTrue);
+      expect(b.tasks.any((t) => t.title == 'Latest change'), isFalse);
+      await restored.close();
     });
   });
 }
