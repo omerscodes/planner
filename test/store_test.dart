@@ -888,11 +888,12 @@ void main() {
       final dir = await Directory.systemTemp.createTemp('planner_db');
       addTearDown(() => dir.delete(recursive: true));
       final file = '${dir.path}/planner.db';
-      await File(file)
-          .writeAsBytes(List<int>.generate(4096, (i) => (i * 7 + 3) % 251));
+      final damaged = List<int>.generate(4096, (i) => (i * 7 + 3) % 251);
+      await File(file).writeAsBytes(damaged);
       await File('$file-wal').writeAsBytes([1, 2, 3]);
       final logs = <String>[];
-      final s = mk(FakeBridge(), PlannerDb(path: file), logs: logs);
+      final db = PlannerDb(path: file);
+      final s = mk(FakeBridge(), db, logs: logs);
       await s.init();
       expect(s.initError, isNull);
       expect(s.ready, isTrue);
@@ -903,12 +904,56 @@ void main() {
           names.where(
               (n) => n.startsWith('planner.db.corrupt.') && !n.endsWith('-wal')),
           hasLength(1));
-      expect(
-          names.any(
-              (n) => n.startsWith('planner.db.corrupt.') && n.endsWith('-wal')),
-          isTrue);
+      // An invalid WAL can be removed by SQLite itself before open fails.
+      // Do not require SQLite to leave it behind; any surviving WAL must
+      // still be preserved, and the damaged main database must be intact.
+      final archived = db.quarantinedAs;
+      expect(archived, isNotNull);
+      expect(await File(archived!).readAsBytes(), damaged);
+      final wal = File('$archived-wal');
+      if (await wal.exists()) {
+        expect(await wal.readAsBytes(), [1, 2, 3]);
+      }
       expect(s.recoveries, contains('database'));
       expect(logs.join(), contains('recovered'));
+    });
+
+    test('quarantine does not overwrite an earlier backup with the same time',
+        () async {
+      final dir = await Directory.systemTemp.createTemp('planner_db');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = '${dir.path}/planner.db';
+      final db = PlannerDb(path: file);
+      final s = mk(FakeBridge(), db);
+      final previous = '$file.corrupt.${clock.millisecondsSinceEpoch}';
+      final previousBytes = [11, 22, 33, 44];
+      final damaged = List<int>.generate(4096, (i) => (i * 7 + 3) % 251);
+      await File(previous).writeAsBytes(previousBytes);
+      await File(file).writeAsBytes(damaged);
+      await s.init();
+      expect(s.ready, isTrue);
+      expect(db.quarantinedAs, isNotNull);
+      expect(db.quarantinedAs, isNot(previous));
+      expect(await File(previous).readAsBytes(), previousBytes);
+      expect(await File(db.quarantinedAs!).readAsBytes(), damaged);
+    });
+
+    test('a non-corruption open failure leaves the original path untouched',
+        () async {
+      final dir = await Directory.systemTemp.createTemp('planner_db');
+      addTearDown(() => dir.delete(recursive: true));
+      final path = '${dir.path}/planner.db';
+      await Directory(path).create();
+      final marker = File('$path/keep.txt');
+      await marker.writeAsString('keep');
+      final db = PlannerDb(path: path);
+      final s = mk(FakeBridge(), db);
+      await s.init();
+      expect(s.ready, isFalse);
+      expect(s.initError, isNotNull);
+      expect(db.quarantinedAs, isNull);
+      expect(await marker.readAsString(), 'keep');
+      expect(dir.listSync().where((e) => e.path.contains('.corrupt.')), isEmpty);
     });
 
     test('a healthy database file is never touched', () async {

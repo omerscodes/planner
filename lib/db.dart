@@ -19,8 +19,9 @@ class PlannerDb {
   Future<PlannerTxn> get _ops async => PlannerTxn._(await _database, clock);
 
   /// Set when an unreadable database file was set aside and replaced by a fresh
-  /// one. The damaged file (and its -wal/-shm sidecars) stays next to it as
-  /// `<name>.corrupt.<ms>` for manual recovery.
+  /// one. The damaged file and any sidecars still present after SQLite closes
+  /// are saved next to it as `<name>.corrupt.<ms>` for manual recovery.
+  /// SQLite itself may remove an invalid WAL during open/close.
   String? quarantinedAs;
 
   Future<Database>? _opening;
@@ -48,12 +49,18 @@ class PlannerDb {
     } catch (e) {
       // Only a damaged file is replaced. Anything else (locked, disk full,
       // permissions) is rethrown: the data may be fine and a retry can work.
+      // Do not move a database while its handle is still open.
+      await d?.close();
       if (!_looksCorrupt(e) || file == inMemoryDatabasePath) rethrow;
-      try {
-        await d?.close();
-      } catch (_) {}
       await _quarantine(file);
-      return _open(file);
+      final recovered = await _open(file);
+      try {
+        await _checkIntegrity(recovered);
+        return recovered;
+      } catch (_) {
+        await recovered.close();
+        rethrow;
+      }
     }
   }
 
@@ -78,18 +85,44 @@ class PlannerDb {
   }
 
   Future<void> _quarantine(String file) async {
-    final target = '$file.corrupt.${clock().millisecondsSinceEpoch}';
-    for (final suffix in const ['', '-wal', '-shm', '-journal']) {
-      final f = File('$file$suffix');
-      try {
-        if (await f.exists()) await f.rename('$target$suffix');
-      } catch (_) {
-        // Could not move it. A damaged file (or a stale sidecar) left in place
-        // would block or corrupt the new database, so remove it instead.
+    // Move the main file last: if preserving a sidecar fails, leave the main
+    // file in place. SQLite may already have removed invalid sidecars itself.
+    const suffixes = ['-wal', '-shm', '-journal', ''];
+    final base = '$file.corrupt.${clock().millisecondsSinceEpoch}';
+    var target = base;
+    var serial = 0;
+    // A repeated recovery or a clock rollback must not overwrite a previous
+    // quarantine (including a backup that consists of sidecars only).
+    while (true) {
+      var occupied = false;
+      for (final suffix in suffixes) {
+        if (await FileSystemEntity.type('$target$suffix', followLinks: false) !=
+            FileSystemEntityType.notFound) {
+          occupied = true;
+          break;
+        }
+      }
+      if (!occupied) break;
+      target = '$base.${++serial}';
+    }
+
+    final moved = <String>[];
+    try {
+      for (final suffix in suffixes) {
+        final source = File('$file$suffix');
+        if (suffix.isNotEmpty && !await source.exists()) continue;
+        await source.rename('$target$suffix');
+        moved.add(suffix);
+      }
+    } catch (_) {
+      // Never delete a file on quarantine failure. Restore any moved sidecars
+      // if possible; if restoration also fails, keep the archived bytes.
+      for (final suffix in moved.reversed) {
         try {
-          await f.delete();
+          await File('$target$suffix').rename('$file$suffix');
         } catch (_) {}
       }
+      rethrow;
     }
     quarantinedAs = target;
   }
