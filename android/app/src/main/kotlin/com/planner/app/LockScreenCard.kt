@@ -19,6 +19,7 @@ import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import org.json.JSONObject
 
 /** Persistent, lock-screen-visible task card (ongoing notification, VISIBILITY_PUBLIC, IMPORTANCE_LOW). */
 object LockScreenCard {
@@ -79,21 +80,12 @@ object LockScreenCard {
             PendingIntent.getActivity(ctx, 1, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
-    @SuppressLint("MissingPermission")
-    fun show(ctx: Context) {
-        ensureChannel(ctx)
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return
-
-        val state = PlannerStorage.load(ctx)
+    /** Used by the posted notification and the emulator's real RemoteViews inflation. */
+    fun buildExpandedViews(ctx: Context, state: JSONObject?): RemoteViews {
         val rows = state?.let { PlannerStorage.rows(it) } ?: emptyList()
         val count = PlannerStorage.pageCount(rows, PAGE_SIZE)
         val page = (state?.optInt("currentPage", 0) ?: 0).coerceIn(0, count - 1)
         val slice = PlannerStorage.pages(rows, PAGE_SIZE)[page]
-        val tasks = rows.filter { !it.isHeader }
-        val doneCount = tasks.count { it.done }
-
         val big = RemoteViews(ctx.packageName, R.layout.lock_planner)
 
         for (i in 0 until PAGE_SIZE) {
@@ -150,6 +142,22 @@ object LockScreenCard {
         big.setTextViewText(R.id.lpage, "${page + 1}/$count")
         big.setOnClickPendingIntent(R.id.lnext, broadcast(ctx, PlannerActionReceiver.ACTION_LOCK_NEXT, "next"))
         openApp(ctx)?.let { big.setOnClickPendingIntent(R.id.lmanage, it) }
+
+        return big
+    }
+
+    @SuppressLint("MissingPermission")
+    fun show(ctx: Context) {
+        ensureChannel(ctx)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+
+        val state = PlannerStorage.load(ctx)
+        val rows = state?.let { PlannerStorage.rows(it) } ?: emptyList()
+        val tasks = rows.filter { !it.isHeader }
+        val doneCount = tasks.count { it.done }
+        val big = buildExpandedViews(ctx, state)
 
         val collapsed = RemoteViews(ctx.packageName, R.layout.lock_planner_collapsed)
         collapsed.setTextViewText(R.id.lctitle, PlannerStorage.title(state))

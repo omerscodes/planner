@@ -107,7 +107,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <View
+        <FrameLayout
             android:id="@+id/ldiv0"
             android:layout_width="match_parent"
             android:layout_height="1dp"
@@ -179,7 +179,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <View
+        <FrameLayout
             android:id="@+id/ldiv1"
             android:layout_width="match_parent"
             android:layout_height="1dp"
@@ -251,7 +251,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <View
+        <FrameLayout
             android:id="@+id/ldiv2"
             android:layout_width="match_parent"
             android:layout_height="1dp"
@@ -323,7 +323,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <View
+        <FrameLayout
             android:id="@+id/ldiv3"
             android:layout_width="match_parent"
             android:layout_height="1dp"
@@ -395,7 +395,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <View
+        <FrameLayout
             android:id="@+id/ldiv4"
             android:layout_width="match_parent"
             android:layout_height="1dp"

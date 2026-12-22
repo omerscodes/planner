@@ -13,7 +13,11 @@ class PlannerActionReceiver : BroadcastReceiver() {
             ACTION_TOGGLE -> intent.getStringExtra(EXTRA_TASK_ID)?.let {
                 PlannerStorage.toggle(context, it)
             }
-            ACTION_PAGE -> PlannerStorage.changePage(context, intent.getIntExtra(EXTRA_DELTA, 0))
+            ACTION_PAGE -> PlannerStorage.changePage(
+                context, intent.getIntExtra(EXTRA_DELTA, 0),
+                intent.getIntExtra(EXTRA_PAGE_SIZE, PlannerStorage.PAGE_SIZE)
+                    .coerceIn(2, PlannerStorage.PAGE_SIZE),
+            )
             ACTION_LOCK_NEXT -> PlannerStorage.changePage(
                 context, 1, LockScreenCard.PAGE_SIZE, wrap = true,
             )
@@ -34,5 +38,6 @@ class PlannerActionReceiver : BroadcastReceiver() {
         const val ACTION_LOCK_NEXT = "com.planner.app.action.LOCK_NEXT"
         const val EXTRA_TASK_ID = "task_id"
         const val EXTRA_DELTA = "delta"
+        const val EXTRA_PAGE_SIZE = "page_size"
     }
 }

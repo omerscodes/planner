@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -19,6 +20,12 @@ class PlannerWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         ids.forEach { render(context, manager, it) }
         PlannerStorage.scheduleResetRefresh(context)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context, manager: AppWidgetManager, widgetId: Int, newOptions: Bundle,
+    ) {
+        render(context, manager, widgetId)
     }
 
     override fun onDisabled(context: Context) {
@@ -51,18 +58,24 @@ class PlannerWidgetProvider : AppWidgetProvider() {
             )
         }
 
+        /** Header + padding = 60dp; each task/header row = 32dp. */
+        fun rowsForHeight(heightDp: Int): Int =
+            ((heightDp - 60) / 32).coerceIn(2, PlannerStorage.PAGE_SIZE)
+
         private fun render(ctx: Context, mgr: AppWidgetManager, widgetId: Int) {
-            mgr.updateAppWidget(widgetId, buildViews(ctx))
+            val height = mgr.getAppWidgetOptions(widgetId)
+                .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 250)
+            mgr.updateAppWidget(widgetId, buildViews(ctx, rowsForHeight(height)))
         }
 
         /** Shared rendering path for the widget host and device tests. */
-        fun buildViews(ctx: Context): RemoteViews {
+        fun buildViews(ctx: Context, size: Int = PlannerStorage.PAGE_SIZE): RemoteViews {
             val v = RemoteViews(ctx.packageName, R.layout.widget_planner)
             val state = PlannerStorage.load(ctx)
             val rows = state?.let { PlannerStorage.rows(it) } ?: emptyList()
-            val count = PlannerStorage.pageCount(rows)
+            val count = PlannerStorage.pageCount(rows, size)
             val page = (state?.optInt("currentPage", 0) ?: 0).coerceIn(0, count - 1)
-            val slice = PlannerStorage.pages(rows, PlannerStorage.PAGE_SIZE)[page]
+            val slice = PlannerStorage.pages(rows, size)[page]
 
             val secondary = ctx.getColor(R.color.planner_text_secondary)
 
@@ -113,14 +126,16 @@ class PlannerWidgetProvider : AppWidgetProvider() {
             v.setInt(R.id.btn_down, "setImageAlpha", if (page < count - 1) 255 else 70)
             v.setOnClickPendingIntent(
                 R.id.btn_up,
-                actionIntent(ctx, PlannerActionReceiver.ACTION_PAGE, "page/up") {
+                actionIntent(ctx, PlannerActionReceiver.ACTION_PAGE, "page/$size/up") {
                     putExtra(PlannerActionReceiver.EXTRA_DELTA, -1)
+                    putExtra(PlannerActionReceiver.EXTRA_PAGE_SIZE, size)
                 },
             )
             v.setOnClickPendingIntent(
                 R.id.btn_down,
-                actionIntent(ctx, PlannerActionReceiver.ACTION_PAGE, "page/down") {
+                actionIntent(ctx, PlannerActionReceiver.ACTION_PAGE, "page/$size/down") {
                     putExtra(PlannerActionReceiver.EXTRA_DELTA, 1)
+                    putExtra(PlannerActionReceiver.EXTRA_PAGE_SIZE, size)
                 },
             )
 

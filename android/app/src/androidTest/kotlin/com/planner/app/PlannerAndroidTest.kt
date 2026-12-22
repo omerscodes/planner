@@ -75,8 +75,10 @@ class PlannerAndroidTest {
 
     @Test fun widgetActionSurvivesSnapshotPublicationAndAcknowledgment() {
         val raw = snapshot.getString(key, null)
-        PlannerActionReceiver().onReceive(ctx, Intent(PlannerActionReceiver.ACTION_TOGGLE)
+        ctx.sendBroadcast(Intent(ctx, PlannerActionReceiver::class.java)
+            .setAction(PlannerActionReceiver.ACTION_TOGGLE)
             .putExtra(PlannerActionReceiver.EXTRA_TASK_ID, "t0"))
+        eventually { actions().length() == 1 }
         assertEquals(raw, snapshot.getString(key, null))
         assertTrue(task(PlannerStorage.load(ctx)).getBoolean("isDone"))
         val first = actions().getJSONObject(0).getString("id")
@@ -106,6 +108,12 @@ class PlannerAndroidTest {
             assertEquals("Planner", view.findViewById<TextView>(R.id.title).text.toString())
             assertEquals("Sample task 0", view.findViewById<TextView>(R.id.txt1).text.toString())
             assertEquals(View.VISIBLE, view.findViewById<View>(R.id.chk1).visibility)
+            val smallSize = PlannerWidgetProvider.rowsForHeight(250)
+            assertEquals(5, smallSize)
+            assertEquals(7, PlannerWidgetProvider.rowsForHeight(320))
+            val small = PlannerWidgetProvider.buildViews(ctx, smallSize).apply(ctx, FrameLayout(ctx))
+            assertEquals(View.GONE, small.findViewById<View>(R.id.row5).visibility)
+            assertEquals("1/3", small.findViewById<TextView>(R.id.page_label).text.toString())
         }
     }
 
@@ -120,6 +128,10 @@ class PlannerAndroidTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val view = PlannerWidgetProvider.buildViews(ctx).apply(ctx, FrameLayout(ctx))
             assertEquals("Task", view.findViewById<TextView>(R.id.txt1).text.toString())
+            val big = LockScreenCard.buildExpandedViews(ctx, PlannerStorage.load(ctx))
+                .apply(ctx, FrameLayout(ctx))
+            assertEquals("Task", big.findViewById<TextView>(R.id.ltxt1).text.toString())
+            assertEquals(View.VISIBLE, big.findViewById<View>(R.id.ldiv1).visibility)
         }
         LockScreenCard.disable(ctx)
         eventually { notice(id = LockScreenCard.NOTIF_ID) == null }
