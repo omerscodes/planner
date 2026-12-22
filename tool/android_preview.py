@@ -212,6 +212,142 @@ def lock_preview():
     else:
         (OUT/"lockscreen-note.txt").write_text("No Planner text found on System UI keyguard; preserve actual unedited screenshot for diagnosis.")
 
+def launcher_widget_preview():
+    """Place the real Planner AppWidget using Android's launcher UI."""
+    start_home()  # seed app state before the launcher binds the widget
+    adb("shell","input","keyevent","KEYCODE_HOME")
+    time.sleep(1.1)
+    root=hierarchy()
+    (OUT/"launcher-before.xml").write_bytes(ET.tostring(root))
+    w=max(bounds(n)[2] for n in root.iter("node"))
+    h=max(bounds(n)[3] for n in root.iter("node"))
+
+    def snapshot(name):
+        root=hierarchy()
+        (OUT/(name+".xml")).write_bytes(ET.tostring(root))
+        return root
+
+    def has(root, text):
+        return any(text.lower() in label(n).lower() for n in root.iter("node"))
+
+    # Open the normal launcher widget picker by long-pressing empty wallpaper.
+    for x,y in [(w//2,int(h*.37)), (w//2,int(h*.5)), (w//4,int(h*.27))]:
+        adb("shell","input","swipe",str(x),str(y),str(x),str(y),"1000")
+        time.sleep(.7)
+        root=snapshot("launcher-menu")
+        if has(root,"Widgets"):
+            break
+        adb("shell","input","keyevent","KEYCODE_BACK")
+        adb("shell","input","keyevent","KEYCODE_HOME")
+    else:
+        raise RuntimeError("Launcher widget menu not exposed")
+    tap_text(root,"Widgets")
+    time.sleep(.9)
+    root=snapshot("widget-picker")
+
+    # Search where supported. Otherwise scroll the alphabetically sorted list.
+    search=next((n for n in root.iter("node") if "EditText" in n.get("class","")
+                 and ("search" in label(n).lower() or "search" in n.get("resource-id","").lower())),None)
+    if search is None:
+        search=next((n for n in root.iter("node") if "Search widgets" in label(n)),None)
+    if search is not None:
+        tap(search)
+        adb("shell","input","text","Planner")
+        time.sleep(.9)
+        root=snapshot("widget-search")
+        if has(root,"Planner"):
+            # Close the keyboard, not the picker, to provide room for widget previews.
+            adb("shell","input","keyevent","KEYCODE_BACK")
+            time.sleep(.6)
+            root=snapshot("widget-search-results")
+    for _ in range(18):
+        if has(root,"Planner"):
+            break
+        adb("shell","input","swipe",str(w//2),str(int(h*.80)),str(w//2),str(int(h*.26)),"450")
+        time.sleep(.45)
+        root=snapshot("widget-picker-scroll")
+    else:
+        raise RuntimeError("Planner widget not found in launcher picker")
+
+    def placed(root):
+        # Verify an actual active widget provider and a task label visible
+        # on the launcher rather than relying on the widget-picker preview.
+        dump=adb("shell","dumpsys","appwidget").stdout.decode(errors="replace")
+        (OUT/"appwidget-state.txt").write_text(dump)
+        visible=any("Submit project proposal" in label(n) or "Call the dentist" in label(n)
+                    for n in root.iter("node") if n.get("package")!=PACKAGE)
+        active=bool(re.search(r"host=.*(?:launcher|nexuslauncher)",dump,re.I)) and "com.planner.app" in dump
+        return visible and active
+
+    # Select Planner in the normal picker to expose its preview.
+    tap_text(root,"Planner")
+    time.sleep(.7)
+    root=snapshot("planner-widget-picker")
+    if has(root,"Add"):
+        # Current launchers sometimes provide an explicit Add button.
+        nodes=[n for n in root.iter("node") if label(n).strip().lower() in ("add","add widget")
+               and bounds(n)[2]>bounds(n)[0]]
+        if nodes:
+            tap(nodes[-1])
+            time.sleep(1.2)
+            root=snapshot("launcher-added")
+            if placed(root):
+                shot("home-screen-widget")
+                return
+
+    # If no Add button, tap the actual preview before attempting a drag.
+    # Select a sizeable preview rectangle whose id/description denotes the widget.
+    def previews(root):
+        out=[]
+        for n in root.iter("node"):
+            a,b,c,d=bounds(n)
+            res=n.get("resource-id","").lower()
+            desc=label(n).lower()
+            if c-a>=w*.35 and d-b>=h*.15 and ("preview" in res or "widget_cell" in res or
+                ("planner" in desc and ("4" in desc or "widget" in desc))):
+                out.append(n)
+        return sorted(out,key=lambda n: (bounds(n)[2]-bounds(n)[0])*(bounds(n)[3]-bounds(n)[1]),reverse=True)
+
+    choices=previews(root)
+    if not choices:
+        raise RuntimeError("No Planner widget preview with usable bounds")
+    tap(choices[0])
+    time.sleep(.6)
+    root=snapshot("planner-widget-preview-selected")
+    nodes=[n for n in root.iter("node") if label(n).strip().lower() in ("add","add widget")
+           and bounds(n)[2]>bounds(n)[0]]
+    if nodes:
+        tap(nodes[-1])
+        time.sleep(1.2)
+        root=snapshot("launcher-added")
+        if placed(root):
+            shot("home-screen-widget")
+            return
+
+    # Older launchers require holding the widget preview then dragging.
+    choices=previews(root) or choices
+    a,b,c,d=bounds(choices[0])
+    x,y=(a+c)//2,(b+d)//2
+    adb("shell","input","motionevent","DOWN",str(x),str(y))
+    time.sleep(.95)
+    adb("shell","input","motionevent","MOVE",str(w//2),str(int(h*.37)))
+    time.sleep(.35)
+    adb("shell","input","motionevent","UP",str(w//2),str(int(h*.37)))
+    time.sleep(1.5)
+    root=snapshot("launcher-after-drag")
+    if not placed(root):
+        # Confirmations depend on the launcher, and are only tapped when visible.
+        for n in root.iter("node"):
+            if label(n).strip().lower() in ("create widget","add widget","add"):
+                tap(n)
+                time.sleep(1)
+                root=snapshot("launcher-widget-confirmed")
+                break
+    if not placed(root):
+        shot("widget-placement-diagnostic")
+        raise RuntimeError("Could not verify Planner widget on actual launcher")
+    shot("home-screen-widget")
+
 def app_previews():
     screens = [
         ("home", lambda: start_home()),
@@ -233,5 +369,7 @@ if __name__ == "__main__":
     mode = sys.argv[2] if len(sys.argv) > 2 else "app"
     if mode in ("app", "all"):
         app_previews()
+    if mode in ("widget", "all"):
+        launcher_widget_preview()
     if mode in ("lock", "all"):
         lock_preview()

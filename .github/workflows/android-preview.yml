@@ -14,11 +14,12 @@ on:
         required: false
         type: string
       capture_mode:
-        description: 'Capture lock-screen, in-app screens, or both'
+        description: 'Capture lock-screen, home-screen widget, in-app screens, or all'
         required: false
-        default: lock
+        default: widget
         type: choice
         options:
+          - widget
           - lock
           - app
           - all
@@ -64,7 +65,7 @@ jobs:
 
       - name: Capture running Android app
         env:
-          CAPTURE_MODE: ${{ inputs.capture_mode || 'lock' }}
+          CAPTURE_MODE: ${{ inputs.capture_mode || 'widget' }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
