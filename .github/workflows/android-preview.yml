@@ -1,6 +1,12 @@
 name: Android screen captures
 
 on:
+  push:
+    branches:
+      - feature/android-phase3-device-qa
+    paths:
+      - 'tool/android_preview.py'
+      - '.github/workflows/android-preview.yml'
   workflow_dispatch:
     inputs:
       run_id:
@@ -10,7 +16,7 @@ on:
       capture_mode:
         description: 'Capture lock-screen, home-screen widget, in-app screens, or all'
         required: false
-        default: widget
+        default: verify
         type: choice
         options:
           - widget
@@ -34,10 +40,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_RUN: ${{ inputs.run_id }}
+          PREVIOUS_SHA: ${{ github.event.before }}
         run: |
           run_id="$REQUESTED_RUN"
           if [ -z "$run_id" ]; then
-            run_id=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name=planner-debug-apk -f per_page=100 | jq -r --arg branch "$GITHUB_REF_NAME" '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == $branch)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+            # Use the previous build ONLY when the entire diff is restricted
+            # to capture tooling/docs. No old APK if application code changed.
+            apk_sha="$GITHUB_SHA"
+            if [[ "$PREVIOUS_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              diff=$(gh api "repos/$GITHUB_REPOSITORY/compare/$PREVIOUS_SHA...$GITHUB_SHA")
+              if jq -e '(.files | length) > 0 and (.files | length) < 300 and all(.files[]; .filename == "tool/android_preview.py" or .filename == ".github/workflows/android-preview.yml" or .filename == "docs/android-device-test.md")' <<<"$diff" >/dev/null; then
+                apk_sha="$PREVIOUS_SHA"
+              fi
+            fi
+            for attempt in $(seq 1 40); do
+              run_id=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name=planner-debug-apk -f per_page=100 | jq -r --arg sha "$apk_sha" '[.artifacts[] | select(.expired == false and .workflow_run.head_sha == $sha)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+              [[ "$run_id" =~ ^[0-9]+$ ]] && break
+              sleep 15
+            done
           fi
           [[ "$run_id" =~ ^[0-9]+$ ]]
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"

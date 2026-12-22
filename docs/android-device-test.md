@@ -38,7 +38,7 @@ Phase 3A uses durable Android snapshot commits before journal acknowledgment; ta
 
 ## Report back
 
-For additional emulator evidence, run **Actions → Android screen captures → Run workflow → verify**, explicitly providing the successful CI run ID of the exact APK. This tests real launcher/notification taps and records whether the secure keyguard permits a task action. An OS-blocked action is not proof of an app defect. The screenshot workflow is manual so it cannot accidentally test a previous APK after a push.
+For additional emulator evidence, run **Actions → Android screen captures → Run workflow → verify**, explicitly providing the successful CI run ID of the exact APK. This tests real launcher/notification taps and records whether the secure keyguard permits a task action. An OS-blocked action is not proof of an app defect. For preview-tool-only pushes, CI may reuse the previous commit's identical app APK; otherwise it waits for the exact current commit's artifact.
 
 In Planner, open profile → **Diagnostics → Copy**. Share the output, phone model/OS, test ID, exact steps, expected vs actual, screenshot/video if helpful and clock time for reminder failures. The new diagnostics contain counts, notification/channel state and Android API version, not task or list titles. Avoid sharing real task contents or logs containing personal data. Do not clear storage or uninstall until data is preserved.
 
