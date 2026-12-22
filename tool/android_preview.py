@@ -214,6 +214,11 @@ def lock_preview():
 
 def launcher_widget_preview():
     """Place the real Planner AppWidget using Android's launcher UI."""
+    # Use a common portrait screen in this disposable emulator. The original
+    # 320dp launcher may filter out the widget's 4x4 minimum placement.
+    adb("shell","wm","size","1080x1920")
+    adb("shell","wm","density","420")
+    time.sleep(1)
     start_home()  # seed app state before the launcher binds the widget
     # Freshly installed APKs can be missing from the launcher's cached picker.
     # Restart only the disposable emulator's own launcher, preserving its data.
@@ -247,7 +252,7 @@ def launcher_widget_preview():
         time.sleep(.7)
         root=snapshot("app-shortcut-menu")
         widget_shortcut=next((n for n in root.iter("node") if label(n).strip().lower() in ("widgets","widget")),None)
-        if widget_shortcut:
+        if widget_shortcut is not None:
             tap(widget_shortcut)
             time.sleep(1)
             root=snapshot("app-specific-widget-picker")
@@ -294,12 +299,30 @@ def launcher_widget_preview():
             root=snapshot("widget-search-results")
     if has(root,"No widgets or shortcuts found"):
         clear=next((n for n in root.iter("node") if "Clear text" in label(n)),None)
-        if clear:
+        if clear is not None:
             tap(clear)
-            adb("shell","input","keyevent","KEYCODE_BACK")
+            time.sleep(.5)
+        adb("shell","input","keyevent","KEYCODE_BACK")
+        time.sleep(.6)
+        root=snapshot("widget-picker-after-clear")
+        # If Back dismissed the search/picker, open it again without a query.
+        if not has(root,"Widgets"):
+            adb("shell","input","keyevent","KEYCODE_HOME")
+            time.sleep(.5)
+            adb("shell","input","swipe",str(w//2),str(int(h*.37)),
+                str(w//2),str(int(h*.37)),"1000")
             time.sleep(.6)
-            root=snapshot("widget-picker-after-clear")
-    for _ in range(18):
+            menu=hierarchy()
+            tap_text(menu,"Widgets")
+            time.sleep(.65)
+            root=snapshot("widget-picker-reopened")
+        # Before scrolling, touch a list entry (not the search box) if keyboard
+        # still covers the list; subsequent swipes start within the list.
+        if any("inputmethod" in n.get("package","") for n in root.iter("node")):
+            adb("shell","input","keyevent","KEYCODE_BACK")
+            time.sleep(.45)
+            root=snapshot("widget-picker-keyboard-hidden")
+    for _ in range(24):
         if actual_planner(root):
             break
         adb("shell","input","swipe",str(w//2),str(int(h*.80)),str(w//2),str(int(h*.26)),"450")
