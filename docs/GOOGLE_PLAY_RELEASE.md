@@ -32,9 +32,10 @@
 - [x] Android-specific privacy policy and listing drafts, in-app offline privacy policy, and a Data safety worksheet.
 
 ### Must be verified, not assumed
-- [ ] Release readiness job passes, including bundle signatures, manifest, 64-bit alignment, bundle-derived APK, 4 KB/16 KB runtime.
+- [x] Audited release AAB and identical bundle-derived APK passed signing, manifest, 64-bit and 16 KB alignment, startup, task completion and force-stop/relaunch on both 4 KB and 16 KB emulator images (see evidence below).
+- [ ] Re-run the combined release readiness workflow on the final release commit before Play upload.
 - [x] Commit the generated dependency lockfile.
-- [ ] Re-verify the locked build in CI.
+- [x] Re-verify the locked build in CI.
 - [ ] Confirm third-party dependency notices and final release artifact contents.
 - [ ] Actual Android phone: secure lock screen, Samsung/Pixel notification behavior, widget actions and app synchronization, reboot, battery saver/Doze, offline use, timezone/daily reset, permission denial, data recovery and upgrade.
 - [ ] Play Console pre-launch report and real Play-distributed installation.
@@ -46,3 +47,19 @@
 - [ ] Upload owner-signed bundle to internal testing; resolve Play warnings.
 - [ ] Complete applicable closed-testing and production-access requirements.
 - [ ] Approve and submit production release. Monitor Android vitals and feedback.
+
+
+## Release runtime regression evidence — 24 Dec 2026
+The initial release APK crashed at startup in AndroidX WorkManager/Room: R8 had removed the generated WorkDatabase_Impl public no-argument constructor. The targeted release keep rule preserves that constructor while leaving optimization enabled. A DEX inspection gate rejects the previously crashing bundle. The corrected release launched on both OS images; the first 16 KB retry lost the foreground process to the emulator's low-memory killer at its default 2.5 GB allocation. The permanent workflow now gives only the 16 KB image 4 GB guest RAM and records guest memory.
+
+Verified release application commit: `0bdddefa1ba2c0e4135c316429301b00a9d07973`.
+
+Same test-signed APK SHA-256: `b9ba30e7fb4f134d124b566dadc7ac1bbbd4a045dc880bd5430f78c188148384`.
+
+| Verification | Result | Evidence |
+|---|---|---|
+| AAB validation, signatures, compiled startup constructor, permissions, ABI and 16 KB alignment | Pass | [Release build](https://github.com/omerscodes/planner/actions/runs/51572369768) |
+| Android 16 API 36, 4096-byte page size | Pass: exact task completed and persisted after force-stop | [Runtime evidence](https://github.com/omerscodes/planner/actions/runs/51572369768/artifacts/17763031092) |
+| Android 15 API 35, 16384-byte page size, 4 GB AVD | Pass: same task and APK persisted after force-stop | [Runtime recheck evidence](https://github.com/omerscodes/planner/actions/runs/51574181362/artifacts/17762829359) |
+
+The recheck used the exact same audited APK as API 36, not a debug build or a modified test binary. The regular release pipeline retains the memory change; temporary diagnostic workflows are removed. Actual phone QA and Play owner signing remain outstanding.
