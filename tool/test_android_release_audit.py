@@ -28,6 +28,17 @@ class ReleaseAuditTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "receiver"):
             manifest_checks(MANIFEST.replace('PlannerActionReceiver" android:exported="false"', 'PlannerActionReceiver" android:exported="true"'), "1.0.0", 5)
 
+    def test_system_protected_library_service(self):
+        service = '<service android:name="androidx.work.impl.background.systemjob.SystemJobService" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE"/>'
+        xml = MANIFEST.replace("</application>", service + "</application>")
+        manifest_checks(xml, "1.0.0", 5)
+        with self.assertRaisesRegex(ValueError, "Unexpected exported"):
+            manifest_checks(xml.replace("BIND_JOB_SERVICE", "INTERNET"), "1.0.0", 5)
+
+    def test_foreground_permission_gate(self):
+        with self.assertRaisesRegex(ValueError, "Unexpected permissions"):
+            manifest_checks(MANIFEST.replace("<application", '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/><application'), "1.0.0", 5)
+
     def test_alignment(self):
         elf = bytearray(120)
         elf[:6] = b"\x7fELF\x02\x01"

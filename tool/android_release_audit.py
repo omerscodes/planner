@@ -13,6 +13,7 @@ PACKAGE = "com.planner.app"
 PERMISSIONS = {
     "android.permission.POST_NOTIFICATIONS",
     "android.permission.RECEIVE_BOOT_COMPLETED",
+    "android.permission.WAKE_LOCK",  # WorkManager/Glance scheduling dependency
     PACKAGE + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
 }
 
@@ -46,14 +47,25 @@ def manifest_checks(xml, version, code):
     receivers = {attr(r, "name").split(".")[-1]: attr(r, "exported") for r in app.findall("receiver")}
     for name, exported in expected.items():
         require(receivers.get(name) == exported, f"Unexpected receiver configuration: {name}")
+    # AndroidX library components are exported only with system/signature
+    # permissions. Validate both exact component and required permission.
+    protected = {
+        "androidx.glance.appwidget.GlanceRemoteViewsService": "android.permission.BIND_REMOTEVIEWS",
+        "androidx.work.impl.background.systemjob.SystemJobService": "android.permission.BIND_JOB_SERVICE",
+        "androidx.profileinstaller.ProfileInstallReceiver": "android.permission.DUMP",
+    }
     # No unforeseen exported service, provider, activity or receiver.
     for component in app:
         if component.tag in ("activity", "activity-alias", "receiver", "provider", "service"):
             name = attr(component, "name")
             if attr(component, "exported") == "true":
-                require(name in (".MainActivity", PACKAGE + ".MainActivity",
-                                 ".PlannerWidgetProvider", PACKAGE + ".PlannerWidgetProvider"),
-                        f"Unexpected exported component: {name}")
+                public = name in (".MainActivity", PACKAGE + ".MainActivity",
+                                  ".PlannerWidgetProvider", PACKAGE + ".PlannerWidgetProvider")
+                guarded = name in protected and attr(component, "permission") == protected[name]
+                require(public or guarded, f"Unexpected exported component or permission: {name}")
+            require(name not in ("androidx.work.impl.foreground.SystemForegroundService",
+                                 "androidx.work.impl.diagnostics.DiagnosticsReceiver"),
+                    f"Unused library component was not removed: {name}")
     return {"package": PACKAGE, "versionName": version, "versionCode": code,
             "minSdk": minimum, "targetSdk": target, "permissions": sorted(permissions)}
 
