@@ -37,6 +37,14 @@ class JournalBridge extends FakeBridge {
   bool failRead = false;
   final actions = <Map<String, dynamic>>[];
   bool failAck = false;
+  bool preparedPrivacy = false;
+  bool failPrivacyGuard = false;
+
+  @override
+  Future<void> preparePrivateSurfaces() async {
+    if (failPrivacyGuard) throw StateError('Privacy guard interrupted');
+    preparedPrivacy = true;
+  }
   void Function()? duringWrite;
 
   @override
@@ -1095,6 +1103,7 @@ void main() {
       await s.addCategory('Sensitive list');
       await s.setHideTaskTitles(true);
       final raw = b.stored!;
+      expect(b.preparedPrivacy, isTrue);
       expect(raw, isNot(contains('Sensitive heading')));
       expect(raw, isNot(contains('Sensitive list')));
       expect(raw, isNot(contains('Buy groceries')));
@@ -1107,6 +1116,19 @@ void main() {
       expect(jsonDecode(b.stored!)['appTitle'], 'Sensitive heading');
       expect(snapOf(b).categories.any((c) => c.title == 'Sensitive list'), isTrue);
       expect(snapOf(b).tasks.any((t) => t.title == 'Buy groceries'), isTrue);
+    });
+
+    test('privacy guard failure does not falsely commit setting', () async {
+      final b = JournalBridge()..failPrivacyGuard = true;
+      final s = mk(b, PlannerDb(path: inMemoryDatabasePath));
+      await s.init();
+      await expectLater(s.setHideTaskTitles(true), throwsStateError);
+      expect(s.hideTaskTitles, isFalse);
+      expect(snapOf(b).hideTaskTitles, isFalse);
+      b.failPrivacyGuard = false;
+      await s.setHideTaskTitles(true);
+      expect(s.hideTaskTitles, isTrue);
+      expect(b.preparedPrivacy, isTrue);
     });
 
     test('the setting survives a restart', () async {

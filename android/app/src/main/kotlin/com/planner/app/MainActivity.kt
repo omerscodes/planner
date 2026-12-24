@@ -26,6 +26,18 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "read" -> result.success(PlannerStorage.readJournal(applicationContext))
                     "readSnapshot" -> result.success(PlannerStorage.readSnapshot(applicationContext))
+                    "preparePrivacy" -> {
+                        val ctx = applicationContext
+                        PlannerStorage.guardPrivacy(ctx)
+                        // Remove the previously posted card first, so an interrupted
+                        // refresh cannot leave its private contents in the shade.
+                        ctx.getSystemService(NotificationManager::class.java).cancel(LockScreenCard.NOTIF_ID)
+                        ReminderScheduler.dismissAllPosted(ctx, privateOnly = true)
+                        val state = PlannerStorage.load(ctx)
+                        PlannerWidgetProvider.refreshAll(ctx, state)
+                        LockScreenCard.refresh(ctx, state)
+                        result.success(true)
+                    }
                     "publish" -> {
                         val ctx = applicationContext
                         val json = call.argument<String>("json")

@@ -52,6 +52,14 @@ class WidgetSyncBridge {
         .map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
+  /// Mask stale Android surfaces before committing the privacy preference.
+  /// An interrupted SQLite/snapshot publication cannot unmask the old card.
+  Future<void> preparePrivateSurfaces() async {
+    if (!usesNativeJournal) return;
+    final ok = await _journal.invokeMethod<bool>('preparePrivacy');
+    if (ok != true) throw StateError('Native privacy guard failed');
+  }
+
   Future<void> acknowledgeNativeActions(List<String> ids) async {
     if (ids.isEmpty) return;
     final ok = await _journal.invokeMethod<bool>('ack', {'ids': ids});

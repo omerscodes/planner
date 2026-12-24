@@ -541,8 +541,9 @@ class PlannerStore extends ChangeNotifier {
   /// at a time, so two taps can never interleave at an `await`.
   Future<void> _pending = Future<void>.value();
 
-  Future<void> _apply(Future<void> Function() work) {
-    final run = _pending.then((_) => _applyNow(work));
+  Future<void> _apply(Future<void> Function() work,
+      {Future<void> Function()? beforeReconcile}) {
+    final run = _pending.then((_) => _applyNow(work, beforeReconcile: beforeReconcile));
     // The tail never carries an error: one failed mutation must not block the
     // ones queued behind it. The caller still gets its own error through `run`.
     _pending = run.catchError((Object e, StackTrace st) {
@@ -553,9 +554,11 @@ class PlannerStore extends ChangeNotifier {
     return run;
   }
 
-  Future<void> _applyNow(Future<void> Function() work) async {
+  Future<void> _applyNow(Future<void> Function() work,
+      {Future<void> Function()? beforeReconcile}) async {
     if (_initializing != null) await _initializing;
     if (!ready) throw StateError('Planner has not finished opening');
+    if (beforeReconcile != null) await beforeReconcile();
     // A widget or lock-screen tap may have changed the shared snapshot since
     // the app last wrote it. Merge that first so this write can't undo it.
     await _reconcile();
@@ -867,6 +870,8 @@ class PlannerStore extends ChangeNotifier {
     for (final t in _tasks) {
       if (t.reminderAt != null) await _syncReminder(t);
     }
+  }, beforeReconcile: () async {
+    if (value && !hideTaskTitles) await _bridge.preparePrivateSurfaces();
   });
 
   Future<void> setLockScreen(bool value) => _apply(() async {

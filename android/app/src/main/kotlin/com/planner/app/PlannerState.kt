@@ -26,6 +26,9 @@ data class WidgetRow(
 object PlannerStorage {
     private const val PREFS = "HomeWidgetPreferences"
     private const val KEY = "planner_state_json"
+    // Written before SQLite's user preference changes. A process death or
+    // incomplete snapshot sync must not keep showing old private titles.
+    private const val PRIVACY_GUARD = "planner_privacy_guard"
     const val PAGE_SIZE = 7
 
     // The snapshot is written only by Flutter. These operations are durable
@@ -56,7 +59,7 @@ object PlannerStorage {
                 for (i in 0 until a.length()) {
                     val entry = a.getJSONObject(i)
                     val id = entry.opt("id")
-                    require(id is String && id.isNotBlank() && ids.add(id))
+                    require(id is String && id.isNotBlank() && id.length <= 100 && ids.add(id))
                     when (entry.opt("kind")) {
                         "done" -> require(validId(entry.opt("taskId")) && entry.opt("done") is Boolean)
                         "page" -> require((entry.opt("page") as? Int)?.let { it >= 0 } == true)
@@ -125,6 +128,14 @@ object PlannerStorage {
         }
     }
 
+    /** Persist this before changing the SQLite setting; display remains
+     * private until a canonical publication atomically clears the guard. */
+    @Synchronized
+    fun guardPrivacy(ctx: Context) {
+        check(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(PRIVACY_GUARD, true).commit()) { "Could not guard private surfaces" }
+    }
+
     /** Acknowledgment is only safe after this synchronous disk commit. */
     @Synchronized
     fun publish(ctx: Context, raw: String) {
@@ -132,7 +143,7 @@ object PlannerStorage {
         validateSnapshot(state)
         require(state.optInt("nativeJournalVersion") == 1)
         check(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY, raw).commit()) { "Could not persist Planner snapshot" }
+            .edit().putString(KEY, raw).remove(PRIVACY_GUARD).commit()) { "Could not persist Planner snapshot" }
     }
 
     @Synchronized
@@ -140,7 +151,7 @@ object PlannerStorage {
 
     @Synchronized
     fun acknowledge(ctx: Context, ids: List<String>) {
-        val snapshot = readSnapshot(ctx)?.let { JSONObject(it) }
+        val snapshot = readSnapshot(ctx)?.let { JSONObject(it).also(::validateSnapshot) }
         val applied = snapshot?.optJSONArray("appliedNativeActions") ?: JSONArray()
         val published = (0 until applied.length()).map { applied.getString(it) }.toSet()
         require(ids.all { it in published }) { "Action not in committed snapshot" }
@@ -209,6 +220,9 @@ object PlannerStorage {
             // A syntactically valid but incomplete snapshot must not be
             // mistaken for an empty task list (e.g. by the reminder receiver).
             validateSnapshot(state)
+            if (ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(PRIVACY_GUARD, false)) {
+                state.put("hideTaskTitles", true)
+            }
             val actions = journal(ctx)
             val applied = state.optJSONArray("appliedNativeActions") ?: JSONArray()
             val accepted = (0 until applied.length()).map { applied.getString(it) }.toHashSet()

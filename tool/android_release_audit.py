@@ -116,6 +116,9 @@ def elf_alignments(data, machine):
 
 def bundle_checks(path):
     with zipfile.ZipFile(path) as bundle:
+        require({"base/res/xml/planner_backup_rules.xml",
+                 "base/res/xml/planner_data_extraction_rules.xml"} <= set(bundle.namelist()),
+                "Bundle missing backup exclusion resources")
         libraries = {}
         for abi, machine in (("arm64-v8a", 183), ("x86_64", 62)):
             prefix = f"base/lib/{abi}/"

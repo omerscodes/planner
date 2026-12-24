@@ -207,6 +207,18 @@ class PlannerAndroidTest {
     }
 
     @Test fun privateTitlesNeverAppearInWidgetRowsOrNotificationViews() {
+        // The native guard masks the still-unredacted snapshot before any
+        // new SQLite state or snapshot is committed.
+        val visible = fixture().put("appTitle", "Old private heading")
+        publish(visible)
+        assertEquals("Old private heading", PlannerStorage.title(PlannerStorage.load(ctx)))
+        PlannerStorage.guardPrivacy(ctx)
+        assertTrue(PlannerStorage.load(ctx)!!.getBoolean("hideTaskTitles"))
+        assertEquals("Planner", PlannerStorage.title(PlannerStorage.load(ctx)))
+        assertTrue(PlannerStorage.rows(PlannerStorage.load(ctx)!!).filterNot { it.isHeader }.all { it.title == "Task" })
+        assertEquals(visible.toString(), PlannerStorage.readSnapshot(ctx))
+        PlannerStorage.publish(ctx, visible.put("nativeJournalVersion", 1).toString())
+        assertFalse(PlannerStorage.load(ctx)!!.getBoolean("hideTaskTitles"))
         val hidden = fixture(hidden = true).put("appTitle", "Private app heading")
         hidden.getJSONArray("categories").getJSONObject(0).put("title", "Private list heading")
         hidden.getJSONArray("categories").put(JSONObject().put("id", "custom").put("title", "Private custom list"))

@@ -51,13 +51,17 @@ grep -q 'jar verified' "$out/jarsigner.txt"
 actual="$(keytool -printcert -jarfile "$aab" | awk '/SHA256:/{print $2; exit}' | normalize_fingerprint)"
 [[ "$actual" == "$cert" ]] || { echo "Unexpected bundle signer."; exit 1; }
 printf '%s\n' "$cert" > "$out/signing-cert-sha256.txt"
-# Pin the official upstream bundletool release.
+# Pin the official upstream bundletool release asset and verify its published SHA-256 before executing it.
 bundletool="$temp/bundletool.jar"
 curl --fail --location --retry 4 --retry-all-errors --connect-timeout 30 \
   https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o "$bundletool"
+printf '%s  %s\n' 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29' "$bundletool" | sha256sum -c -
+printf '%s\n' 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29' > "$out/bundletool-sha256.txt"
 java -jar "$bundletool" validate --bundle="$aab"
 java -jar "$bundletool" dump manifest --bundle="$aab" --module=base > "$out/manifest.xml"
 java -jar "$bundletool" dump config --bundle="$aab" > "$out/bundle-config.txt"
+java --class-path "$bundletool" "$root/tool/BackupRuleAudit.java" "$aab" > "$out/compiled-backup-rules.txt"
+cat "$out/compiled-backup-rules.txt"
 python3 "$root/tool/android_release_audit.py" "$aab" "$out/manifest.xml" "$out/bundle-config.txt" "$version" "$code" "$out/audit.json"
 if [[ "$mode" == qa ]]; then
   # Exercise the actual bundle-produced, release-mode installable APK.
