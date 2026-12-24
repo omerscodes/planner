@@ -19,7 +19,7 @@ from android_release_runtime import (
 
 TEST_RUNNER = PACKAGE + ".test/androidx.test.runner.AndroidJUnitRunner"
 NATIVE = PACKAGE + ".PlannerBackgroundStressTest"
-STAGES = PACKAGE + ".PlannerBackgroundStages"
+QA_RECEIVER = PACKAGE + "/.StressQaReceiver"
 
 
 def require(condition, message):
@@ -93,6 +93,25 @@ class Stress:
         print(log[-6000:], flush=True)
         require(re.search(rf"^OK \({count} tests?\)\s*$", log, re.M) and "FAILURES!!!" not in log,
                 "Instrumentation suite did not pass: " + cls)
+
+    def trigger(self, stage):
+        log = self.file("trigger-" + stage + "-" + str(len(self.result["checks"])) + ".txt",
+                        "shell", "am", "broadcast", "--receiver-foreground",
+                        "-n", QA_RECEIVER, "-a", PACKAGE + ".qa.STRESS", "--es", "stage", stage)
+        require(b"result=1" in log.stdout, "QA receiver did not complete: " + stage)
+
+    def queue_actions(self):
+        prior = {t["id"]: t["isDone"] for t in self.shared()["tasks"]}
+        self.trigger("queue")
+        wait_until(lambda: len(self.journal()) >= 20, "20 real PendingIntent deliveries", 45)
+        actions = self.journal()
+        require(len(actions) == 20 and len({a["id"] for a in actions}) == 20,
+                "Lost or duplicate external actions")
+        for ident, count in (("t_seed_1", 11), ("t_seed_2", 9)):
+            changes = [a["done"] for a in actions if a.get("taskId") == ident]
+            require(len(changes) == count and changes[-1] == (not prior[ident]),
+                    "Wrong external action count or final state: " + ident)
+        self.background()
 
     def foreground(self, expected):
         root = self.ui.launch("foreground")
@@ -252,12 +271,14 @@ class Stress:
         self.foreground(False)
         self.stage = "background clicks before reboot"
         self.background()
-        self.instrument("queue-before-reboot", STAGES + "#queueExternalActions", 1)
-        self.instrument("schedule-reboot-reminder", STAGES + "#scheduleRebootReminder", 1)
+        self.queue_actions()
+        self.trigger("reboot-alarm")
+        self.background()
         self.stage = "real reboot"
         self.reboot()
         self.stage = "real idle alarm delivery"
-        self.instrument("schedule-idle-reminder", STAGES + "#scheduleDozeReminder", 1)
+        self.trigger("idle-alarm")
+        self.background()
         self.idle()
         self.stage = "real Flutter reconciliation after reboot and Doze"
         self.foreground(True)
@@ -268,7 +289,7 @@ class Stress:
             self.stage = f"process death cycle {cycle}"
             self.foreground(cycle % 2 == 0)
             self.background()
-            self.instrument(f"queue-cycle-{cycle}", STAGES + "#queueExternalActions", 1)
+            self.queue_actions()
             self.foreground(cycle % 2 == 1)
             self.verify_db(cycle % 2 == 1, f"cycle-{cycle}")
         self.note("real background RemoteViews actions reconciled to SQLite", clicks=60, cycles=3)

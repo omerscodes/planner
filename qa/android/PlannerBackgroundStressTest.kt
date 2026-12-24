@@ -5,8 +5,6 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
-import android.view.View
-import android.widget.FrameLayout
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
@@ -211,51 +209,3 @@ class PlannerBackgroundStressTest {
     }
 }
 
-/** Stages deliberately preserve state across instrumentation process exits.
- * Run individually on a fresh debug app whose actual Flutter UI was opened. */
-@RunWith(AndroidJUnit4::class)
-class PlannerBackgroundStages {
-    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
-    private val ctx get() = instrumentation.targetContext
-    private val reminders get() = ctx.getSharedPreferences("planner_reminders", Context.MODE_PRIVATE)
-    private fun actions() = JSONArray(PlannerStorage.readJournal(ctx))
-    private fun state() = requireNotNull(PlannerStorage.load(ctx))
-    private fun done(s: JSONObject, id: String): Boolean {
-        val tasks = s.getJSONArray("tasks")
-        return (0 until tasks.length()).map { tasks.getJSONObject(it) }
-            .first { it.getString("id") == id }.getBoolean("isDone")
-    }
-    @Test fun queueExternalActions() {
-        val initial = state()
-        assertEquals(0, actions().length())
-        assertTrue("Enable the card from the actual Flutter app before testing", LockScreenCard.isEnabled(ctx))
-        assertEquals(0, initial.optInt("currentPage"))
-        val a = done(initial, "t_seed_1")
-        val b = done(initial, "t_seed_2")
-        // Use the actual immutable PendingIntents wired to the two RemoteViews.
-        instrumentation.runOnMainSync {
-            val widget = PlannerWidgetProvider.buildViews(ctx, state = initial).apply(ctx, FrameLayout(ctx))
-            val lock = LockScreenCard.buildExpandedViews(ctx, initial).apply(ctx, FrameLayout(ctx))
-            repeat(11) { assertTrue(widget.findViewById<View>(R.id.chk1).performClick()) }
-            repeat(9) { assertTrue(lock.findViewById<View>(R.id.lchk2).performClick()) }
-        }
-        val deadline = SystemClock.elapsedRealtime() + 30000
-        while (actions().length() < 20 && SystemClock.elapsedRealtime() < deadline) Thread.sleep(100)
-        assertEquals(20, actions().length())
-        assertEquals(!a, done(state(), "t_seed_1"))
-        assertEquals(!b, done(state(), "t_seed_2"))
-        println("STRESS 20 actual widget/card PendingIntent clicks, no Flutter activity")
-    }
-
-    @Test fun scheduleRebootReminder() {
-        assertFalse(done(state(), "t_seed_7"))
-        ReminderScheduler.schedule(ctx, "t_seed_7", System.currentTimeMillis() + 600000, "Boot recovery QA")
-        assertTrue(reminders.contains("t_seed_7"))
-    }
-
-    @Test fun scheduleDozeReminder() {
-        assertFalse(done(state(), "t_seed_8"))
-        ReminderScheduler.schedule(ctx, "t_seed_8", System.currentTimeMillis() + 25000, "Idle delivery QA")
-        assertTrue(reminders.contains("t_seed_8"))
-    }
-}

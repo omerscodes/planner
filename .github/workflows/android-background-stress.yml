@@ -42,6 +42,16 @@ jobs:
           flutter create --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/stress-app"
           python3 tool/bootstrap_android.py . "$RUNNER_TEMP/stress-app"
           cp qa/android/PlannerBackgroundStressTest.kt "$RUNNER_TEMP/stress-app/android/app/src/androidTest/kotlin/com/planner/app/"
+          mkdir -p "$RUNNER_TEMP/stress-app/android/app/src/debug/kotlin/com/planner/app"
+          cp qa/android/StressQaReceiver.kt "$RUNNER_TEMP/stress-app/android/app/src/debug/kotlin/com/planner/app/"
+          python3 - "$RUNNER_TEMP/stress-app/android/app/src/debug/AndroidManifest.xml" <<'PYQA'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          source = p.read_text()
+          receiver = '<application><receiver android:name=".StressQaReceiver" android:exported="true" android:permission="android.permission.DUMP" /></application>'
+          assert '</manifest>' in source and '<application' not in source
+          p.write_text(source.replace('</manifest>', receiver + '</manifest>'))
+          PYQA
           cp qa/dart/background_stress_test.dart "$RUNNER_TEMP/stress-app/test/"
           cd "$RUNNER_TEMP/stress-app"
           flutter pub get --enforce-lockfile
