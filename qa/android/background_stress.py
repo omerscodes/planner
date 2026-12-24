@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""Disposable emulator-only QA: real reboot, idle, background alarms and SQLite.
+Never run this on an emulator/device containing user data.
+"""
+import argparse
+import hashlib
+import json
+import pathlib
+import re
+import sqlite3
+import time
+import traceback
+import xml.etree.ElementTree as ET
+
+from android_release_runtime import (
+    PACKAGE, ACTIVITY, ReleaseRuntime, adb, app_nodes, bounds, label,
+    read_page_size, notification_permission_required,
+)
+
+TEST_RUNNER = PACKAGE + ".test/androidx.test.runner.AndroidJUnitRunner"
+NATIVE = PACKAGE + ".PlannerBackgroundStressTest"
+STAGES = PACKAGE + ".PlannerBackgroundStages"
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def wait_until(predicate, description, seconds=90):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if predicate():
+            return
+        time.sleep(1)
+    raise RuntimeError("Timed out: " + description)
+
+
+class Stress:
+    def __init__(self, out, target, test, api, page):
+        self.out, self.target, self.test = out, target, test
+        self.result = {"status": "failed", "api": api, "pageSize": page, "checks": []}
+        self.ui = ReleaseRuntime(out / "ui", target, page, api)
+        self.stage = "setup"
+        self.emulator_verified = False
+
+    def file(self, name, *args, check=True, timeout=45):
+        return self.ui.command_file("../" + name, *args, check=check, timeout=timeout)
+
+    def note(self, name, **fields):
+        self.result["checks"].append({"check": name, **fields})
+        print("STRESS", name, fields, flush=True)
+
+    def prefs(self, name):
+        r = adb("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/" + name + ".xml", check=False)
+        if r.returncode:
+            return {}
+        root = ET.fromstring(r.stdout)
+        return {n.get("name"): n.text if n.tag == "string" else n.get("value") for n in root}
+
+    def shared(self):
+        return json.loads(self.prefs("HomeWidgetPreferences").get("planner_state_json", "{}"))
+
+    def journal(self):
+        return json.loads(self.prefs("planner_native_journal").get("actions", "[]"))
+
+    def reminder(self, ident):
+        raw = self.prefs("planner_reminders").get(ident)
+        return json.loads(raw) if raw else None
+
+    def notif(self, ident, tag="null"):
+        r = adb("shell", "cmd", "notification", "list", check=False)
+        for line in r.stdout.decode(errors="replace").splitlines():
+            parts = line.strip().split("|")
+            if len(parts) >= 5 and parts[1:4] == [PACKAGE, str(ident), tag]:
+                return True
+        # Older images may lack the list command; only match active records.
+        raw = adb("shell", "dumpsys", "notification", "--noredact").stdout.decode(errors="replace")
+        section = raw.split("Notification List:", 1)
+        if len(section) == 2:
+            for line in section[1].splitlines():
+                if re.search(r"NotificationRecord\(", line) and f"pkg={PACKAGE} " in line:
+                    if re.search(rf"\bid={ident}\b", line) and re.search(rf"\btag={re.escape(tag)}(?:\s|\)|$)", line):
+                        return True
+                elif re.match(r"^  [A-Za-z].*:$", line) and "NotificationRecord" not in line:
+                    break
+        return False
+
+    def instrument(self, name, cls, count):
+        r = self.file(name + ".txt", "shell", "am", "instrument", "-w", "-r", "-e", "class", cls,
+                      TEST_RUNNER, timeout=360)
+        log = (r.stdout + r.stderr).decode(errors="replace")
+        print(log[-6000:], flush=True)
+        require(re.search(rf"^OK \({count} tests?\)\s*$", log, re.M) and "FAILURES!!!" not in log,
+                "Instrumentation suite did not pass: " + cls)
+
+    def foreground(self, expected):
+        root = self.ui.launch("foreground")
+        self.ui.wait_for(f"Completed Tasks ({2 if expected else 0})")
+        def synced():
+            shared = self.shared()
+            ids = {t["id"]: t["isDone"] for t in shared.get("tasks", [])}
+            return (len(ids) == 11 and ids.get("t_seed_1") == expected
+                    and ids.get("t_seed_2") == expected and not self.journal())
+        wait_until(synced, "Flutter committed expected state and acknowledged the native journal")
+        self.ui.shot(f"foreground-{len(self.result['checks'])}")
+
+    def enable_card(self):
+        root = self.ui.launch("enable-card-home")
+        w = max(bounds(n)[2] for n in app_nodes(root))
+        controls = [n for n in app_nodes(root) if n.get("clickable") == "true" and not label(n)
+                    and bounds(n)[0] > w * .65 and bounds(n)[2] > bounds(n)[0]
+                    and bounds(n)[3] > bounds(n)[1]]
+        require(controls, "Settings button could not be found")
+        self.ui.tap(min(controls, key=lambda n: bounds(n)[1]))
+        root = self.ui.wait_for("Settings", "Accent colour")
+        for _ in range(12):
+            matches = [n for n in app_nodes(root) if "Lock Screen card" in label(n)]
+            if matches:
+                self.ui.tap(next((n for n in matches if n.get("clickable") == "true"), matches[0]))
+                break
+            w = max(bounds(n)[2] for n in app_nodes(root))
+            h = max(bounds(n)[3] for n in app_nodes(root))
+            adb("shell", "input", "swipe", str(w // 2), str(int(h*.81)),
+                str(w // 2), str(int(h*.24)), "450")
+            time.sleep(.6)
+            root = self.ui.hierarchy()
+        else:
+            raise RuntimeError("Lock Screen card setting was not found")
+        wait_until(lambda: self.shared().get("lockScreenEnabled") is True and self.notif(4201),
+                   "Actual app setting committed and notification posted")
+        self.ui.shot("card-enabled")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        self.ui.wait_for("Important Tasks", "Daily Tasks")
+
+    def background(self):
+        adb("shell", "input", "keyevent", "KEYCODE_HOME")
+        time.sleep(1)
+        adb("shell", "am", "kill", PACKAGE)
+        wait_until(lambda: not adb("shell", "pidof", PACKAGE, check=False).stdout.strip(),
+                   "background application process killed", 25)
+
+    def verify_db(self, expected, name):
+        # Force-stop only after reconciliation, never while testing ongoing
+        # alarms. Copy the stopped debug app's actual SQLite DB and WAL.
+        adb("shell", "am", "force-stop", PACKAGE)
+        require(not adb("shell", "pidof", PACKAGE, check=False).stdout.strip(), "App still running")
+        folder = self.out / name
+        folder.mkdir()
+        for suffix in ("", "-wal", "-shm"):
+            r = adb("exec-out", "run-as", PACKAGE, "cat", "databases/planner.db" + suffix, check=False)
+            if r.returncode == 0 and r.stdout:
+                (folder / ("planner.db" + suffix)).write_bytes(r.stdout)
+        db = folder / "planner.db"
+        require(db.is_file(), "SQLite database missing")
+        with sqlite3.connect(db) as con:
+            require(con.execute("PRAGMA quick_check").fetchall() == [("ok",)], "SQLite integrity failed")
+            rows = con.execute("SELECT id, isDone FROM tasks ORDER BY id").fetchall()
+        require(len(rows) == 11 and len({i for i, _ in rows}) == 11, "Task count/identity changed")
+        done = {i for i, b in rows if b}
+        require(done == ({"t_seed_1", "t_seed_2"} if expected else set()), f"Wrong SQLite task states: {done}")
+        self.note("actual SQLite integrity and state", cycle=name, done=sorted(done), tasks=len(rows))
+
+    def reboot(self):
+        old_boot = adb("shell", "cat", "/proc/sys/kernel/random/boot_id").stdout.strip()
+        old_record = self.reminder("t_seed_7")
+        require(old_record and old_record.get("armed"), "Future reminder not armed")
+        self.file("pre-reboot-alarm.txt", "shell", "dumpsys", "alarm")
+        adb("reboot")
+        adb("wait-for-device", timeout=180)
+        wait_until(lambda: adb("shell", "getprop", "sys.boot_completed", check=False).stdout.strip() == b"1"
+                   and adb("shell", "cat", "/proc/sys/kernel/random/boot_id", check=False).stdout.strip() not in (b"", old_boot),
+                   "Android reboot completion", 180)
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP", check=False)
+        adb("shell", "wm", "dismiss-keyguard", check=False)
+        adb("shell", "input", "keyevent", "82", check=False)
+        new_boot = adb("shell", "cat", "/proc/sys/kernel/random/boot_id").stdout.strip()
+        require(old_boot and new_boot and old_boot != new_boot, "Kernel did not reboot")
+        def recovered():
+            try:
+                record = self.reminder("t_seed_7")
+                return (record and record.get("armed") and record.get("token") != old_record["token"]
+                        and record.get("at") == old_record["at"] and self.notif(4201))
+            except (ET.ParseError, json.JSONDecodeError):
+                return False
+        wait_until(recovered, "boot receiver restores reminder and lock notification without Flutter launch", 90)
+        require(len(self.journal()) == 20, "Pending actions lost during reboot")
+        self.file("post-reboot-alarm.txt", "shell", "dumpsys", "alarm")
+        alarm_text = (self.out / "post-reboot-alarm.txt").read_text(errors="replace")
+        require("com.planner.app.action.REMINDER" in alarm_text, "No restored OS alarm found")
+        self.note("real kernel reboot: local journal, notification, future alarm restored", actions=20)
+
+    def idle(self):
+        # Both system state and actual delivered notification must be verified.
+        adb("shell", "dumpsys", "battery", "unplug")
+        adb("shell", "cmd", "power", "set-mode", "1")
+        require(adb("shell", "settings", "get", "global", "low_power").stdout.strip() == b"1",
+                "Battery saver not active")
+        adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+        self.file("force-idle.txt", "shell", "cmd", "deviceidle", "force-idle")
+        wait_until(lambda: adb("shell", "cmd", "deviceidle", "get", "deep").stdout.strip() == b"IDLE",
+                   "device deep Doze", 25)
+        self.file("doze-state.txt", "shell", "dumpsys", "deviceidle")
+        due = self.reminder("t_seed_8")
+        require(due and due.get("armed"), "Idle reminder not armed")
+        # The scheduler uses inexact alarms: Doze may defer delivery. It must
+        # either post once or retain the outstanding record until exit.
+        time.sleep(max(0, (due["at"] - time.time() * 1000) / 1000) + 15)
+        delivered_in_idle = self.notif(4202, "t_seed_8")
+        require(delivered_in_idle or self.reminder("t_seed_8") is not None,
+                "Reminder vanished during Doze without a notification")
+        self.restore_power()
+        wait_until(lambda: self.notif(4202, "t_seed_8") and self.reminder("t_seed_8") is None,
+                   "real one-shot alarm delivered after Doze exit", 180)
+        require(self.notif(4201), "Lock card missing after Doze")
+        self.file("post-idle-notifications.txt", "shell", "dumpsys", "notification", "--noredact")
+        self.note("real deep Doze and battery saver; actual reminder delivered and consumed",
+                  deliveredDuringIdle=delivered_in_idle)
+
+    def restore_power(self):
+        for args in (("shell", "cmd", "deviceidle", "unforce"),
+                     ("shell", "cmd", "power", "set-mode", "0"),
+                     ("shell", "dumpsys", "battery", "reset"),
+                     ("shell", "input", "keyevent", "KEYCODE_WAKEUP"),
+                     ("shell", "wm", "dismiss-keyguard")):
+            adb(*args, check=False)
+
+    def run(self):
+        actual_api = int(adb("shell", "getprop", "ro.build.version.sdk").stdout.strip())
+        require(actual_api == self.result["api"] and read_page_size() == self.result["pageSize"],
+                "Incorrect emulator image or page size")
+        require(any(adb("shell", "getprop", prop).stdout.strip() == b"1"
+                    for prop in ("ro.kernel.qemu", "ro.boot.qemu")),
+                "Refusing to run destructive tests outside an emulator")
+        self.emulator_verified = True
+        for p in (self.target, self.test):
+            self.result[p.name + "Sha256"] = hashlib.sha256(p.read_bytes()).hexdigest()
+            adb("install", "-r", str(p), timeout=120)
+        adb("shell", "settings", "put", "system", "screen_off_timeout", "600000")
+        if notification_permission_required(actual_api):
+            adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+        self.stage = "native stress"
+        self.instrument("native-stress", NATIVE, 4)
+        self.note("native stress suite", concurrentToggles=494, taskCapacity=1000,
+                  reminderRecords=48, corruptionRecovery=True, tests=4)
+        # Reset QA fixture only. Actual Flutter app must seed its own SQLite.
+        adb("shell", "pm", "clear", PACKAGE)
+        if notification_permission_required(actual_api):
+            adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+        self.stage = "Flutter initialization"
+        self.enable_card()
+        self.foreground(False)
+        self.stage = "background clicks before reboot"
+        self.background()
+        self.instrument("queue-before-reboot", STAGES + "#queueExternalActions", 1)
+        self.instrument("schedule-reboot-reminder", STAGES + "#scheduleRebootReminder", 1)
+        self.stage = "real reboot"
+        self.reboot()
+        self.stage = "real idle alarm delivery"
+        self.instrument("schedule-idle-reminder", STAGES + "#scheduleDozeReminder", 1)
+        self.idle()
+        self.stage = "real Flutter reconciliation after reboot and Doze"
+        self.foreground(True)
+        self.verify_db(True, "cycle-1")
+        # Two more actual background process/reconciliation cycles, alternating
+        # the same two tasks; final state must be correct, not just task count.
+        for cycle in (2, 3):
+            self.stage = f"process death cycle {cycle}"
+            self.foreground(cycle % 2 == 0)
+            self.background()
+            self.instrument(f"queue-cycle-{cycle}", STAGES + "#queueExternalActions", 1)
+            self.foreground(cycle % 2 == 1)
+            self.verify_db(cycle % 2 == 1, f"cycle-{cycle}")
+        self.note("real background RemoteViews actions reconciled to SQLite", clicks=60, cycles=3)
+        self.result["status"] = "passed"
+
+    def evidence(self):
+        for name, args in (
+            ("logcat.txt", ("logcat", "-d", "-v", "threadtime")),
+            ("alarm.txt", ("shell", "dumpsys", "alarm")),
+            ("notifications.txt", ("shell", "dumpsys", "notification", "--noredact")),
+            ("deviceidle.txt", ("shell", "dumpsys", "deviceidle")),
+            ("activity.txt", ("shell", "dumpsys", "activity", "activities")),
+            ("memory.txt", ("shell", "dumpsys", "meminfo", PACKAGE)),
+        ):
+            try:
+                self.file(name, *args, check=False, timeout=30)
+            except Exception as exc:
+                print("Evidence unavailable:", name, exc, flush=True)
+        try:
+            if self.emulator_verified:
+                self.restore_power()
+        except Exception as exc:
+            print("Power restoration unavailable", exc)
+        (self.out / "result.json").write_text(json.dumps(self.result, indent=2) + "\n")
+        print(json.dumps(self.result), flush=True)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("out", type=pathlib.Path)
+    p.add_argument("target", type=pathlib.Path)
+    p.add_argument("test", type=pathlib.Path)
+    p.add_argument("api", type=int)
+    p.add_argument("page", type=int)
+    args = p.parse_args()
+    test = Stress(args.out, args.target, args.test, args.api, args.page)
+    try:
+        test.run()
+    except Exception as exc:
+        test.result.update(failedStage=test.stage, error=str(exc))
+        (args.out / "error.txt").write_text(traceback.format_exc())
+        raise
+    finally:
+        test.evidence()
+
+
+if __name__ == "__main__":
+    main()

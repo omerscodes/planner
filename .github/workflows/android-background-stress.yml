@@ -1,0 +1,126 @@
+name: Android background and synchronization stress
+on:
+  push:
+    branches: [main, feature/android-phase3-device-qa]
+    paths:
+      - '.github/workflows/android-background-stress.yml'
+      - 'qa/android/**'
+      - 'qa/dart/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: true
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-planner-gradle-stress-${{ hashFiles('tool/bootstrap_android.py','pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-planner-gradle-v1-
+            ${{ runner.os }}-planner-release-gradle-
+      - name: Generate locked Flutter project and copy QA-only tests
+        run: |
+          flutter create --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/stress-app"
+          python3 tool/bootstrap_android.py . "$RUNNER_TEMP/stress-app"
+          cp qa/android/PlannerBackgroundStressTest.kt "$RUNNER_TEMP/stress-app/android/app/src/androidTest/kotlin/com/planner/app/"
+          cp qa/dart/background_stress_test.dart "$RUNNER_TEMP/stress-app/test/"
+          cd "$RUNNER_TEMP/stress-app"
+          flutter pub get --enforce-lockfile
+      - name: Advanced SQLite concurrency and journal fault-injection test
+        working-directory: ${{ runner.temp }}/stress-app
+        run: |
+          set -o pipefail
+          sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+          flutter test test/background_stress_test.dart --reporter expanded | tee "$RUNNER_TEMP/dart-stress.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: planner-dart-stress
+          path: ${{ runner.temp }}/dart-stress.txt
+          if-no-files-found: warn
+      - name: Assemble matching debug target and QA instrumentation APKs
+        working-directory: ${{ runner.temp }}/stress-app
+        run: |
+          bash "$GITHUB_WORKSPACE/tool/android_build_retry.sh"
+          cd android
+          ./gradlew :app:assembleDebugAndroidTest --stacktrace
+          mkdir -p "$RUNNER_TEMP/stress-apks"
+          cp ../build/app/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/stress-apks/target.apk"
+          cp ../build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/stress-apks/test.apk"
+          cd "$RUNNER_TEMP/stress-apks"
+          sha256sum target.apk test.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: planner-background-stress-apks
+          path: ${{ runner.temp }}/stress-apks
+          if-no-files-found: error
+
+  stress:
+    name: API ${{ matrix.api }} / ${{ matrix.page }}B
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 30
+            page: 4096
+            target: google_apis
+          - api: 35
+            page: 16384
+            target: google_apis_ps16k
+          - api: 36
+            page: 4096
+            target: google_apis
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: planner-background-stress-apks
+          path: ${{ runner.temp }}/stress-apks
+      - name: Verify test APK hashes
+        working-directory: ${{ runner.temp }}/stress-apks
+        run: sha256sum -c SHA256SUMS
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Concurrent native stress, actual reboot, Doze, background clicks and SQLite state
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          ram-size: 4096M
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: PYTHONPATH=tool python3 qa/android/background_stress.py "$RUNNER_TEMP/stress-evidence" "$RUNNER_TEMP/stress-apks/target.apk" "$RUNNER_TEMP/stress-apks/test.apk" "${{ matrix.api }}" "${{ matrix.page }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: planner-stress-api-${{ matrix.api }}-page-${{ matrix.page }}
+          path: ${{ runner.temp }}/stress-evidence
+          if-no-files-found: warn
