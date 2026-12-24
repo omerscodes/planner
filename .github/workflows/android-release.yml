@@ -47,8 +47,8 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-planner-release-gradle-
             ${{ runner.os }}-planner-gradle-v1-
-      - name: Build audit regression tests
-        run: python3 -m unittest discover -s tool -p 'test_android_release_audit.py'
+      - name: Release audit and runtime harness regression tests
+        run: python3 -m unittest discover -s tool -p 'test_android_release_*.py'
       - name: Generate release project and resolve dependencies
         run: |
           flutter create --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/planner-release"

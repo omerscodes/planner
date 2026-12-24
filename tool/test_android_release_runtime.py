@@ -1,0 +1,36 @@
+"""Regression tests for the real-device release UI selectors."""
+import unittest
+import xml.etree.ElementTree as ET
+
+from android_release_runtime import PACKAGE, TASK, bounds, checkbox_for, find_label
+
+
+def fixture():
+    return ET.fromstring(f"""
+      <hierarchy>
+        <node package="{PACKAGE}" content-desc="Important Tasks (2)" clickable="true" bounds="[16,94][304,270]">
+          <node package="{PACKAGE}" content-desc="" clickable="true" bounds="[23,158][67,202]" />
+          <node package="{PACKAGE}" content-desc="{TASK}" clickable="true" bounds="[71,147][203,213]" />
+          <node package="{PACKAGE}" content-desc="" clickable="true" bounds="[23,213][67,257]" />
+        </node>
+        <node package="{PACKAGE}" content-desc="Completed Tasks (0)" clickable="true" bounds="[16,574][304,630]" />
+        <node package="com.android.launcher" content-desc="Completed Tasks (1)" clickable="true" bounds="[0,0][1,1]" />
+      </hierarchy>
+    """)
+
+
+class RuntimeSelectorsTest(unittest.TestCase):
+    def test_task_specific_checkbox(self):
+        self.assertEqual(bounds(checkbox_for(fixture(), TASK)), (23, 158, 67, 202))
+
+    def test_cannot_match_system_ui_instead_of_app(self):
+        self.assertIsNone(find_label(fixture(), "Completed Tasks (1)", clickable=True))
+        self.assertIsNotNone(find_label(fixture(), "Completed Tasks (0)", clickable=True))
+
+    def test_missing_task_fails_closed(self):
+        with self.assertRaisesRegex(RuntimeError, "Task not visible"):
+            checkbox_for(fixture(), "Not in the app")
+
+
+if __name__ == "__main__":
+    unittest.main()
