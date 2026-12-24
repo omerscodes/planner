@@ -30,12 +30,15 @@
 - [x] Advanced concurrent synchronization, reminder churn, reboot, Doze and on-disk data integrity stress: API 30, 35 (16 KB), 36 passed (see evidence below).
 - [x] Release signing and separate disposable QA build pipeline.
 - [x] Explicit release permission, exported-component, API and ABI/16 KB audit gates.
+- [x] Comprehensive Android security/data-protection hardening and final signed QA regression: private receivers, title redaction and interruption guard, strict journal validation, compiled backup rules, pinned tools, OSV and Gitleaks gates. See [ANDROID_SECURITY_AUDIT.md](ANDROID_SECURITY_AUDIT.md).
 - [x] Release-mode emulator runtime checks.
 - [x] Android-specific privacy policy and listing drafts, in-app offline privacy policy, and a Data safety worksheet.
 
 ### Must be verified, not assumed
 - [x] Audited release AAB and identical bundle-derived APK passed signing, manifest, 64-bit and 16 KB alignment, startup, task completion and force-stop/relaunch on both 4 KB and 16 KB emulator images (see evidence below).
-- [ ] Re-run the combined release readiness workflow on the final release commit before Play upload.
+- [x] Security-hardened QA commit passed signed release readiness and Android CI (see evidence below).
+- [ ] Re-run the combined release readiness workflow on the final owner-approved default-branch release commit before Play upload.
+- [ ] Repeat the 12-profile expanded compatibility matrix using fresh final-commit artifacts.
 - [x] Commit the generated dependency lockfile.
 - [x] Re-verify the locked build in CI.
 - [ ] Confirm third-party dependency notices and final release artifact contents.
@@ -106,3 +109,20 @@ Totals: **12/12 native stress executions**, **1,482 concurrent native task toggl
 **Timing limitation:** all three alarms were deferred during forced deep Doze and delivered and consumed after exit. Planner uses inexact alarms intentionally; these results are evidence of recovery and no lost reminder, not an exact-time delivery guarantee. Emulator-only QA does not verify physical ARM devices, a secure PIN/biometric lock screen, launcher widget placement/host behavior or vendor battery restrictions. Physical-device QA and Play-delivered installation remain mandatory before publication.
 
 Repeat the workflow with a fresh build for app or QA-fixture changes, or use its optional completed stress-build run ID only when the provenance gate accepts identical source files. Never upload the debug/stress APKs to Play.
+
+
+## Android security and data-protection audit — 24 Dec 2026
+
+[Full findings, evidence, scope and residual risks](ANDROID_SECURITY_AUDIT.md). Final hardened application commit: `01a5c567d5522132fa3ee40ff6a514892346cd20` (the following documentation-only commit does not alter the app).
+
+| Final verification | Result | Evidence |
+|---|---|---|
+| Test-signed AAB, ABI/16 KB, release permissions, component exports, signing and compiled legacy/cloud/device-transfer rules | Pass; 27 exclusions across nine storage domains per mode | [Release readiness](https://github.com/omerscodes/planner/actions/runs/51649306201) |
+| Dependency and credential scan | Pass; 63 Pub + 68 Maven modules, 0 matching OSV advisories; Gitleaks 0 findings in source and 37 reachable commits | [Security artifact](https://github.com/omerscodes/planner/actions/runs/51649306201/artifacts/17794566181) |
+| Android API 36, 4 KB release | Pass; release run-as denied; foreign toggle did not change task; legitimate completion persisted | [Runtime 4 KB](https://github.com/omerscodes/planner/actions/runs/51649306201/artifacts/17794880860) |
+| Android API 35, 16 KB release | Pass; same checks and APK hash | [Runtime 16 KB](https://github.com/omerscodes/planner/actions/runs/51649306201/artifacts/17793044227) |
+| Flutter, native and upgrade regression | 85/85 Flutter tests, 17/17 Python audit tests, 76/76 native executions (19 each on API 30, 34, 35, 36); Android in-place upgrade passed | [Android CI](https://github.com/omerscodes/planner/actions/runs/51649306218) |
+| Actual emulator launcher widget and lock screen | Pass, including interactions and reconciliation after privacy hardening | [Screen verification](https://github.com/omerscodes/planner/actions/runs/51649306285) |
+| Initial hardened background stress | 3/3 profiles; 1,482 native toggles, 180 genuine background RemoteViews taps, 9/9 SQLite integrity cycles; prior to additional interruption guard | [Stress run](https://github.com/omerscodes/planner/actions/runs/51647880972) |
+
+The first security run's 16 KB Android `system_server` crash was an observed platform failure, not a pass; the final signed build passed both profiles on an identical SHA-256 APK. No production key was used. Android storage is protected by the OS sandbox and available device encryption, not a separate app-level encryption key. Lock-screen unauthenticated completion remains an intentional opt-in feature; title hiding masks custom labels but not counts or completion state. Physical secure lock-screen/OEM behavior, real backup/transfer, Play-delivered validation, owner signing and the publication checklist remain open. Zero OSV and Gitleaks matches are point-in-time scan results, not a claim of zero vulnerabilities.
