@@ -52,11 +52,26 @@ class Stress:
         print("STRESS", name, fields, flush=True)
 
     def prefs(self, name):
-        r = adb("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/" + name + ".xml", check=False)
-        if r.returncode:
-            return {}
-        root = ET.fromstring(r.stdout)
-        return {n.get("name"): n.text if n.tag == "string" else n.get("value") for n in root}
+        path = "shared_prefs/" + name + ".xml"
+        # exec-out may report a zero host exit code for a remote cat failure.
+        # A missing file is a valid empty preference store; unreadable existing
+        # XML is not. Retry transient atomic-write races, never treat corruption
+        # as an empty acknowledged journal.
+        for attempt in range(6):
+            r = adb("shell", "run-as", PACKAGE, "cat", path, check=False)
+            raw = r.stdout + r.stderr if r.returncode else r.stdout
+            if b"No such file or directory" in raw:
+                return {}
+            try:
+                if r.returncode:
+                    raise RuntimeError(raw.decode(errors="replace"))
+                root = ET.fromstring(raw)
+                require(root.tag == "map", "Invalid preference root")
+                return {n.get("name"): n.text if n.tag == "string" else n.get("value") for n in root}
+            except (ET.ParseError, RuntimeError):
+                if attempt == 5:
+                    raise RuntimeError("Unreadable preferences " + name + ": " + repr(raw[:150]))
+                time.sleep(.3)
 
     def shared(self):
         return json.loads(self.prefs("HomeWidgetPreferences").get("planner_state_json", "{}"))
@@ -156,6 +171,17 @@ class Stress:
         adb("shell", "input", "keyevent", "KEYCODE_HOME")
         time.sleep(1)
         adb("shell", "am", "kill", PACKAGE)
+        # A cached (but recently active) process can survive am kill on newer
+        # Android. Kill the debug app's own PID without a force-stop, which
+        # would cancel alarms and disable delivery.
+        for _ in range(3):
+            pids = adb("shell", "pidof", PACKAGE, check=False).stdout.decode().strip().split()
+            if not pids:
+                break
+            for pid in pids:
+                require(pid.isdigit(), "Unexpected application PID")
+                adb("shell", "run-as", PACKAGE, "kill", "-9", pid, check=False)
+            time.sleep(.5)
         wait_until(lambda: not adb("shell", "pidof", PACKAGE, check=False).stdout.strip(),
                    "background application process killed", 25)
 
@@ -166,10 +192,18 @@ class Stress:
         require(not adb("shell", "pidof", PACKAGE, check=False).stdout.strip(), "App still running")
         folder = self.out / name
         folder.mkdir()
-        for suffix in ("", "-wal", "-shm"):
-            r = adb("exec-out", "run-as", PACKAGE, "cat", "databases/planner.db" + suffix, check=False)
-            if r.returncode == 0 and r.stdout:
-                (folder / ("planner.db" + suffix)).write_bytes(r.stdout)
+        files = adb("shell", "run-as", PACKAGE, "ls", "-1", "databases").stdout.decode().splitlines()
+        for suffix in ("", "-wal"):
+            name_on_device = "planner.db" + suffix
+            if name_on_device not in files:
+                continue
+            r = adb("exec-out", "run-as", PACKAGE, "cat", "databases/" + name_on_device)
+            if not suffix:
+                require(r.stdout.startswith(b"SQLite format 3\x00"), "Invalid database file")
+            else:
+                require(r.stdout[:4] in (bytes.fromhex("377f0682"), bytes.fromhex("377f0683")) or not r.stdout,
+                        "Invalid SQLite WAL file")
+            (folder / name_on_device).write_bytes(r.stdout)
         db = folder / "planner.db"
         require(db.is_file(), "SQLite database missing")
         with sqlite3.connect(db) as con:
@@ -252,6 +286,14 @@ class Stress:
                     for prop in ("ro.kernel.qemu", "ro.boot.qemu")),
                 "Refusing to run destructive tests outside an emulator")
         self.emulator_verified = True
+        # sys.boot_completed can precede final BOOT_COMPLETED broadcast
+        # dispatch by tens of seconds; isolate the concurrent reminder test
+        # from initial boot restoration (tested explicitly in the next stage).
+        time.sleep(35)
+        adb("shell", "settings", "put", "global", "auto_time", "0")
+        adb("shell", "settings", "put", "global", "auto_time_zone", "0")
+        time.sleep(5)
+        self.file("initial-boot-log.txt", "logcat", "-d", "-s", "ActivityManager:I")
         for p in (self.target, self.test):
             self.result[p.name + "Sha256"] = hashlib.sha256(p.read_bytes()).hexdigest()
             adb("install", "-r", str(p), timeout=120)
@@ -259,9 +301,15 @@ class Stress:
         if notification_permission_required(actual_api):
             adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
         self.stage = "native stress"
-        self.instrument("native-stress", NATIVE, 4)
-        self.note("native stress suite", concurrentToggles=494, taskCapacity=1000,
-                  reminderRecords=48, corruptionRecovery=True, tests=4)
+        native_error = None
+        try:
+            self.instrument("native-stress", NATIVE, 4)
+            self.note("native stress suite", concurrentToggles=494, taskCapacity=1000,
+                      reminderRecords=48, corruptionRecovery=True, tests=4)
+        except Exception as exc:
+            native_error = str(exc)
+            self.result["nativeError"] = native_error
+            print("Native suite failed; still running independent lifecycle suite:", native_error, flush=True)
         # Reset QA fixture only. Actual Flutter app must seed its own SQLite.
         adb("shell", "pm", "clear", PACKAGE)
         if notification_permission_required(actual_api):
@@ -293,6 +341,7 @@ class Stress:
             self.foreground(cycle % 2 == 1)
             self.verify_db(cycle % 2 == 1, f"cycle-{cycle}")
         self.note("real background RemoteViews actions reconciled to SQLite", clicks=60, cycles=3)
+        require(native_error is None, "Native stress suite failed: " + str(native_error))
         self.result["status"] = "passed"
 
     def evidence(self):
@@ -311,6 +360,8 @@ class Stress:
         try:
             if self.emulator_verified:
                 self.restore_power()
+                adb("shell", "settings", "put", "global", "auto_time", "1", check=False)
+                adb("shell", "settings", "put", "global", "auto_time_zone", "1", check=False)
         except Exception as exc:
             print("Power restoration unavailable", exc)
         (self.out / "result.json").write_text(json.dumps(self.result, indent=2) + "\n")
