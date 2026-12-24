@@ -149,6 +149,10 @@ jobs:
       - name: Generate locked release project
         run: |
           test -s pubspec.lock
+          if grep -Fq "const privacyContact = '';" lib/legal.dart || grep -Fq 'ADD YOUR EMAIL ADDRESS HERE' store/PRIVACY_POLICY.md; then
+            echo "Set the real developer support contact in the app and privacy policy before Play signing."
+            exit 1
+          fi
           flutter create --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/planner-upload"
           python3 tool/bootstrap_android.py . "$RUNNER_TEMP/planner-upload"
           cd "$RUNNER_TEMP/planner-upload"

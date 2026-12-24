@@ -9,6 +9,7 @@ import '../palette.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'home_page.dart';
+import 'privacy_policy.dart';
 
 Future<String?> promptText(BuildContext context,
     {required String title, String initial = ''}) async {
@@ -603,6 +604,12 @@ class _SettingsSheet extends StatelessWidget {
               onTap: () => _showAndroidSetup(context),
             ),
           const Divider(),
+          if (defaultTargetPlatform == TargetPlatform.android)
+            ListTile(
+              leading: const Icon(Icons.privacy_tip_outlined),
+              title: const Text('Privacy policy'),
+              onTap: () => showAndroidPrivacyPolicy(context),
+            ),
           ListTile(
             leading: const Icon(Icons.info_outline),
             title: const Text('About and licenses'),
