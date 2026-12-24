@@ -1,16 +1,19 @@
-# Privacy policy for Planner
+# Privacy policy for Planner (Android)
 
-Last updated: November 2026
+**Draft — replace the contact address and publish the final policy before submitting to Google Play.**
 
-**Planner does not collect, send or share any personal data.**
+Last updated: December 2026
 
-- **Your tasks stay on your device.** Tasks, categories, dates, reminders and settings are stored only in the app's local database on your phone. They are never uploaded.
-- **No account and no sign-in.** Planner has no user accounts.
-- **No analytics, ads or trackers.** The app contains no advertising or analytics code and makes no network requests of its own.
-- **Widgets and Lock Screen.** To show your tasks on widgets and the Lock Screen, Planner keeps a copy of your task list in storage that only the app and its own widgets can read (an App Group on iPhone, the app's private storage on Android).
-- **Notifications.** If you set a reminder or turn on the Lock Screen card, the app asks for permission to show notifications. Notifications are created on your device and don't use a server.
-- **Backups.** If your phone's own backup feature is on (iCloud or Google backup), your device may back up the app's data under your account with Apple or Google. That is controlled by your phone's settings, not by Planner.
-- **Children.** Planner collects no data from anyone, including children.
-- **Changes.** If this policy changes, the new version will be published with an updated date.
+Planner is designed to work offline. Planner does not collect, transmit or share your personal data.
 
-**Contact:** ADD YOUR EMAIL ADDRESS HERE BEFORE PUBLISHING
+- **Local data.** Your tasks, categories, dates, reminders and settings are stored in the app's private device storage, including a local task snapshot and local recovery data. No account is required.
+- **No advertising or analytics.** The Android release is designed without ads, tracking SDKs or network permissions.
+- **Widgets and notifications.** If enabled, your home-screen widget and lock-screen notifications display task information using Android's system UI. People with access to your device may see task content, depending on your device and privacy settings. Disable the card or use the lock-screen privacy settings to limit what is displayed.
+- **Reminders.** Reminders are scheduled on your device; they do not use a server.
+- **Backup and deletion.** Planner excludes its private data from Android's automatic backup and device-transfer rules. Clearing app storage or uninstalling destroys local task and recovery data; Planner does not keep a cloud copy. Android device behavior may vary by manufacturer.
+- **Children.** Planner does not collect personal data from anyone, including children.
+- **Updates.** If data practices change, this policy will be updated before the new practices take effect.
+
+**Contact:** ADD YOUR EMAIL ADDRESS HERE BEFORE PUBLISHING.
+
+This notice describes the Android app. Any future iOS, account, sharing, advertising or cloud features require a fresh privacy review.

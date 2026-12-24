@@ -27,6 +27,13 @@ for name in ("lib", "test"):
     copy_dir(src / name, target)
 for name in ("pubspec.yaml", "analysis_options.yaml"):
     shutil.copy(src / name, app / name)
+# If committed, the app's lockfile is the only authoritative dependency graph.
+# Discard the fresh template's unrelated lockfile.
+lock = app / "pubspec.lock"
+if (src / "pubspec.lock").exists():
+    shutil.copy(src / "pubspec.lock", lock)
+elif lock.exists():
+    lock.unlink()
 
 # 2) Android sources -------------------------------------------------------
 main = app / "android/app/src/main"
@@ -35,6 +42,9 @@ for pattern in ("kotlin/**/MainActivity.kt", "java/**/MainActivity.*"):
         f.unlink()  # template activity lives in another package
 copy_dir(src / "android/app/src/main/kotlin", main / "kotlin")
 copy_dir(src / "android/app/src/main/res", main / "res")
+release = src / "android/app/src/release"
+if release.is_dir():
+    copy_dir(release, app / "android/app/src/release")
 tests = src / "android/app/src/androidTest"
 if tests.is_dir():
     copy_dir(tests, app / "android/app/src/androidTest")
@@ -82,6 +92,70 @@ if "androidx.test.ext:junit" not in text:
         else f"    androidTestImplementation '{d}'" for d in deps
     )
     text += "\n\ndependencies {\n" + lines + "\n}\n"
+# Never use Flutter's template debug signing config for a release. The four
+# credentials are supplied at build time; no password or keystore is committed.
+if "PLANNER_RELEASE_SIGNING" not in text:
+    if gradle.suffix == ".kts":
+        setup = """
+// PLANNER_RELEASE_SIGNING
+val plannerSigningNames = listOf("PLANNER_SIGNING_KEYSTORE", "PLANNER_SIGNING_STORE_PASSWORD",
+    "PLANNER_SIGNING_KEY_ALIAS", "PLANNER_SIGNING_KEY_PASSWORD")
+val plannerSigningReady = plannerSigningNames.all { !System.getenv(it).isNullOrBlank() }
+"""
+        config = """
+    signingConfigs {
+        create("plannerRelease") {
+            if (plannerSigningReady) {
+                storeFile = file(System.getenv("PLANNER_SIGNING_KEYSTORE"))
+                storePassword = System.getenv("PLANNER_SIGNING_STORE_PASSWORD")
+                keyAlias = System.getenv("PLANNER_SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("PLANNER_SIGNING_KEY_PASSWORD")
+            }
+        }
+    }
+"""
+        replacement = 'signingConfig = signingConfigs.getByName("plannerRelease")'
+        guard = """
+// Fail even direct Gradle/Flutter release builds when signing is absent.
+tasks.matching { it.name in setOf("validateSigningRelease", "packageRelease",
+    "packageReleaseBundle", "signReleaseBundle", "bundleRelease", "assembleRelease") }.configureEach {
+    doFirst { check(plannerSigningReady) { "Planner release requires explicit signing credentials" } }
+}
+"""
+    else:
+        setup = """
+// PLANNER_RELEASE_SIGNING
+def plannerSigningNames = ["PLANNER_SIGNING_KEYSTORE", "PLANNER_SIGNING_STORE_PASSWORD",
+    "PLANNER_SIGNING_KEY_ALIAS", "PLANNER_SIGNING_KEY_PASSWORD"]
+def plannerSigningReady = plannerSigningNames.every { System.getenv(it)?.trim() }
+"""
+        config = """
+    signingConfigs {
+        plannerRelease {
+            if (plannerSigningReady) {
+                storeFile file(System.getenv("PLANNER_SIGNING_KEYSTORE"))
+                storePassword System.getenv("PLANNER_SIGNING_STORE_PASSWORD")
+                keyAlias System.getenv("PLANNER_SIGNING_KEY_ALIAS")
+                keyPassword System.getenv("PLANNER_SIGNING_KEY_PASSWORD")
+            }
+        }
+    }
+"""
+        replacement = 'signingConfig signingConfigs.plannerRelease'
+        guard = """
+tasks.matching { it.name in ["validateSigningRelease", "packageRelease",
+    "packageReleaseBundle", "signReleaseBundle", "bundleRelease", "assembleRelease"] }.configureEach {
+    doFirst { if (!plannerSigningReady) throw new GradleException("Planner release requires explicit signing credentials") }
+}
+"""
+    text, count = re.subn(r"(?m)^android\s*\{", lambda m: setup + m.group(0) + "\n" + config, text, count=1)
+    if count != 1:
+        sys.exit("Android Gradle block not found")
+    pattern = r"""signingConfig\s*(?:=\s*)?signingConfigs(?:\.getByName\(["']debug["']\)|\.debug)"""
+    text, count = re.subn(pattern, replacement, text, count=1)
+    if count != 1:
+        sys.exit("Expected Flutter template debug signing assignment not found; inspect Gradle")
+    text += "\n" + guard
 gradle.write_text(text)
 
 # 4) Manifest --------------------------------------------------------------

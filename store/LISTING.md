@@ -8,7 +8,7 @@ Tasks you can check off from your Home Screen and Lock Screen.
 **Full description:**
 Planner is a fast, offline daily task manager built around one idea: your tasks are always in sight, and one tap completes them.
 
-- Check off tasks from the app, a Home Screen widget, or your Lock Screen. No need to open the app.
+- Check off tasks from the app, a Home Screen widget, or a lock-screen notification on supported Android devices. Your device's security and notification settings may require unlocking or expanding the notification.
 - Important Tasks, Daily Tasks and Tasks, plus your own categories. Collapse, rename and reorder them.
 - Daily Tasks reset at the hour you choose (default 6:00 AM). Unfinished tasks are kept, never deleted.
 - Add a due date, a reminder, a tag and a priority to any task. Overdue dates show in red.
@@ -29,7 +29,7 @@ Planner is a fast, offline daily task manager built around one idea: your tasks 
 
 **What's new (first release):** First release.
 
-**Content rating notes:** No user-generated content, no ads, no purchases, no data collected. Suitable for everyone.
+**Content rating notes:** No user-generated content, no ads, no purchases, no data collected. Complete the Play content rating and target-audience questionnaires before release.
 
 **Permissions to explain in the store form:**
 - Notifications: reminders and the Lock Screen card.

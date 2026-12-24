@@ -1,0 +1,177 @@
+name: Android release readiness
+on:
+  push:
+    branches: [main, feature/android-phase3-device-qa]
+    paths:
+      - 'lib/**'
+      - 'test/**'
+      - 'android/**'
+      - 'tool/**'
+      - 'pubspec.*'
+      - 'analysis_options.yaml'
+      - '.github/workflows/android-release.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: QA (disposable key) or owner-approved Play upload bundle
+        type: choice
+        options: [qa, play-upload]
+        default: qa
+
+permissions:
+  contents: read
+
+jobs:
+  release-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: true
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-planner-release-gradle-${{ hashFiles('tool/bootstrap_android.py', 'pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-planner-release-gradle-
+            ${{ runner.os }}-planner-gradle-v1-
+      - name: Build audit regression tests
+        run: python3 -m unittest discover -s tool -p 'test_android_release_audit.py'
+      - name: Generate release project and resolve dependencies
+        run: |
+          flutter create --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/planner-release"
+          python3 tool/bootstrap_android.py . "$RUNNER_TEMP/planner-release"
+          cd "$RUNNER_TEMP/planner-release"
+          if [ -f pubspec.lock ]; then flutter pub get --enforce-lockfile; else flutter pub get; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: planner-release-dependency-lock
+          path: ${{ runner.temp }}/planner-release/pubspec.lock
+          if-no-files-found: error
+      - name: Validate source
+        working-directory: ${{ runner.temp }}/planner-release
+        run: |
+          sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+          flutter analyze --no-fatal-infos
+          flutter test
+      - name: Build and validate test-signed Android App Bundle
+        run: bash tool/android_release.sh qa "$RUNNER_TEMP/planner-release" "$RUNNER_TEMP/qa-release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: planner-release-QA-DO-NOT-UPLOAD
+          path: ${{ runner.temp }}/qa-release
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: planner-release-audit-diagnostics
+          path: |
+            ${{ runner.temp }}/qa-release/*.xml
+            ${{ runner.temp }}/qa-release/*.txt
+            ${{ runner.temp }}/qa-release/*.json
+          if-no-files-found: ignore
+
+  release-runtime:
+    needs: release-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 36
+            target: google_apis
+            page: 4096
+          - api: 35
+            target: google_apis_ps16k
+            page: 16384
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: planner-release-QA-DO-NOT-UPLOAD
+          path: ${{ runner.temp }}/qa
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install bundle-derived release APK and test task persistence
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: ${{ matrix.target }}
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: python3 tool/android_release_runtime.py "$RUNNER_TEMP/release-runtime" "$RUNNER_TEMP/qa/Planner-QA-DO-NOT-UPLOAD.apk" "${{ matrix.page }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: planner-release-runtime-${{ matrix.page }}
+          path: ${{ runner.temp }}/release-runtime
+          if-no-files-found: ignore
+
+  play-upload:
+    # Never release-sign an unmerged branch, a PR or an automatic push.
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'play-upload' && github.ref_name == github.event.repository.default_branch
+    needs: [release-build, release-runtime]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: google-play-upload
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: true
+      - name: Generate locked release project
+        run: |
+          test -s pubspec.lock
+          flutter create --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/planner-upload"
+          python3 tool/bootstrap_android.py . "$RUNNER_TEMP/planner-upload"
+          cd "$RUNNER_TEMP/planner-upload"
+          flutter pub get --enforce-lockfile
+      - name: Explicitly sign with owner-controlled upload key and audit
+        env:
+          PLAY_UPLOAD_KEYSTORE_B64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_B64 }}
+          PLANNER_SIGNING_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
+          PLANNER_SIGNING_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+          PLANNER_SIGNING_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+          PLAY_UPLOAD_CERT_SHA256: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${PLAY_UPLOAD_KEYSTORE_B64:?Configure the upload keystore in the protected environment}"
+          export PLANNER_SIGNING_KEYSTORE="$RUNNER_TEMP/planner-upload.jks"
+          trap 'rm -f "$PLANNER_SIGNING_KEYSTORE"' EXIT
+          printf '%s' "$PLAY_UPLOAD_KEYSTORE_B64" | base64 -d > "$PLANNER_SIGNING_KEYSTORE"
+          unset PLAY_UPLOAD_KEYSTORE_B64
+          bash tool/android_release.sh upload "$RUNNER_TEMP/planner-upload" "$RUNNER_TEMP/play-release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: planner-play-upload-bundle
+          path: ${{ runner.temp }}/play-release
+          if-no-files-found: error
+          retention-days: 14

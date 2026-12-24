@@ -33,6 +33,7 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
+          flutter-version: "3.50.4"
           channel: stable
           cache: true
 
@@ -61,7 +62,8 @@ jobs:
 
       - name: Pub get
         working-directory: ${{ runner.temp }}/planner_app
-        run: flutter pub get
+        run: |
+          if [ -f pubspec.lock ]; then flutter pub get --enforce-lockfile; else flutter pub get; fi
 
       - name: Analyze (errors and warnings fail; infos are reported only)
         working-directory: ${{ runner.temp }}/planner_app
