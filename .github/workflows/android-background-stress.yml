@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      REUSE_RUN: ${{ inputs.reuse_build_run || (github.event.before == 'f4e28e5562c8c8f35bce6ac706022f8b68887231' && '51643334962' || '') }}
+      REUSE_RUN: ${{ inputs.reuse_build_run || (github.event.before == 'bbc56d5c13909d91ef14e34e9471d7a25376db95' && '51643334962' || '') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -141,7 +141,9 @@ jobs:
             mv "$name.signed.apk" "$name.apk"
             rm -f "$name.signed.apk.idsig"
             "$signer" verify --print-certs "$name.apk" > "$name-cert.txt"
-            grep 'Signer #1 certificate SHA-256 digest:' "$name-cert.txt" > "$name-fingerprint.txt"
+            cat "$name-cert.txt"
+            sed -nE 's/^.*certificate SHA-256 digest: ([[:xdigit:]]{64})[[:space:]]*$/\1/p' "$name-cert.txt" | sort -u > "$name-fingerprint.txt"
+            test "$(wc -l < "$name-fingerprint.txt")" -eq 1
           done
           cmp target-fingerprint.txt test-fingerprint.txt
           sha256sum target.apk test.apk > SHA256SUMS
