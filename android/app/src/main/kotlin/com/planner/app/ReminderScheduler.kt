@@ -71,6 +71,16 @@ object ReminderScheduler {
         NotificationManagerCompat.from(ctx).cancel(id, NOTIF_ID)
     }
 
+    fun dismissAllPosted(ctx: Context, privateOnly: Boolean = false) {
+        val manager = ctx.getSystemService(NotificationManager::class.java)
+        for (notice in manager.activeNotifications) {
+            if (notice.id == NOTIF_ID && notice.tag != null &&
+                (!privateOnly || notice.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString() != "Task reminder")) {
+                manager.cancel(notice.tag, notice.id)
+            }
+        }
+    }
+
     @Synchronized
     fun cancel(ctx: Context, id: String) {
         check(prefs(ctx).edit().remove(id).commit())
@@ -155,7 +165,13 @@ object ReminderScheduler {
         // Ignore cancelled, superseded, early or legacy broadcasts. In particular,
         // an old alarm must never consume a newer reminder for the same task.
         if (token.isEmpty() || saved.optString("token") != token) return
-        if (saved.optLong("at", Long.MAX_VALUE) > System.currentTimeMillis()) return
+        val scheduledAt = saved.optLong("at", Long.MAX_VALUE)
+        if (scheduledAt == Long.MAX_VALUE) return
+        if (scheduledAt > System.currentTimeMillis()) {
+            // Wall-clock rollback between alarm delivery and receiver execution.
+            arm(ctx, id, saved, scheduledAt)
+            return
+        }
         // Fail closed if the shared state is missing or unreadable. Keep the
         // outstanding reminder briefly for recovery rather than silently lose it.
         val now = System.currentTimeMillis()

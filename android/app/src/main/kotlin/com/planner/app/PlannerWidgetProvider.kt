@@ -18,8 +18,9 @@ import android.widget.RemoteViews
 class PlannerWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        ids.forEach { render(context, manager, it) }
-        PlannerStorage.scheduleResetRefresh(context)
+        val state = PlannerStorage.load(context)
+        ids.forEach { render(context, manager, it, state) }
+        PlannerStorage.scheduleResetRefresh(context, state)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -38,10 +39,10 @@ class PlannerWidgetProvider : AppWidgetProvider() {
         private val TXT = intArrayOf(R.id.txt0, R.id.txt1, R.id.txt2, R.id.txt3, R.id.txt4, R.id.txt5, R.id.txt6)
         private val HDR = intArrayOf(R.id.hdr0, R.id.hdr1, R.id.hdr2, R.id.hdr3, R.id.hdr4, R.id.hdr5, R.id.hdr6)
 
-        fun refreshAll(context: Context) {
+        fun refreshAll(context: Context, state: org.json.JSONObject? = PlannerStorage.load(context)) {
             val mgr = AppWidgetManager.getInstance(context)
             val ids = mgr.getAppWidgetIds(ComponentName(context, PlannerWidgetProvider::class.java))
-            ids.forEach { render(context, mgr, it) }
+            ids.forEach { render(context, mgr, it, state) }
         }
 
         private fun actionIntent(
@@ -61,20 +62,22 @@ class PlannerWidgetProvider : AppWidgetProvider() {
         fun rowsForHeight(heightDp: Int): Int =
             ((heightDp - 60) / 32).coerceIn(2, PlannerStorage.PAGE_SIZE)
 
-        private fun render(ctx: Context, mgr: AppWidgetManager, widgetId: Int) {
+        private fun render(ctx: Context, mgr: AppWidgetManager, widgetId: Int,
+                           state: org.json.JSONObject? = PlannerStorage.load(ctx)) {
             val height = mgr.getAppWidgetOptions(widgetId)
                 .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 250)
-            mgr.updateAppWidget(widgetId, buildViews(ctx, rowsForHeight(height)))
+            mgr.updateAppWidget(widgetId, buildViews(ctx, rowsForHeight(height), state))
         }
 
         /** Shared rendering path for the widget host and device tests. */
-        fun buildViews(ctx: Context, size: Int = PlannerStorage.PAGE_SIZE): RemoteViews {
+        fun buildViews(ctx: Context, size: Int = PlannerStorage.PAGE_SIZE,
+                       state: org.json.JSONObject? = PlannerStorage.load(ctx)): RemoteViews {
             val v = RemoteViews(ctx.packageName, R.layout.widget_planner)
-            val state = PlannerStorage.load(ctx)
             val rows = state?.let { PlannerStorage.rows(it) } ?: emptyList()
-            val count = PlannerStorage.pageCount(rows, size)
+            val pages = PlannerStorage.pages(rows, size)
+            val count = pages.size
             val page = (state?.optInt("currentPage", 0) ?: 0).coerceIn(0, count - 1)
-            val slice = PlannerStorage.pages(rows, size)[page]
+            val slice = pages[page]
 
             val secondary = ctx.getColor(R.color.planner_text_secondary)
 

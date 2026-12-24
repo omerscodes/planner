@@ -52,8 +52,8 @@ object LockScreenCard {
         PlannerStorage.scheduleResetRefresh(ctx)
     }
 
-    fun refresh(ctx: Context) {
-        if (isEnabled(ctx)) show(ctx)
+    fun refresh(ctx: Context, state: JSONObject? = PlannerStorage.load(ctx)) {
+        if (isEnabled(ctx)) show(ctx, state)
     }
 
     /** SQLite's committed setting wins after interrupted enable/disable. */
@@ -88,11 +88,12 @@ object LockScreenCard {
         }
 
     /** Used by the posted notification and the emulator's real RemoteViews inflation. */
-    fun buildExpandedViews(ctx: Context, state: JSONObject?): RemoteViews {
-        val rows = state?.let { PlannerStorage.rows(it) } ?: emptyList()
-        val count = PlannerStorage.pageCount(rows, PAGE_SIZE)
+    fun buildExpandedViews(ctx: Context, state: JSONObject?,
+                           rows: List<WidgetRow> = state?.let { PlannerStorage.rows(it) } ?: emptyList()): RemoteViews {
+        val pages = PlannerStorage.pages(rows, PAGE_SIZE)
+        val count = pages.size
         val page = (state?.optInt("currentPage", 0) ?: 0).coerceIn(0, count - 1)
-        val slice = PlannerStorage.pages(rows, PAGE_SIZE)[page]
+        val slice = pages[page]
         val big = RemoteViews(ctx.packageName, R.layout.lock_planner)
 
         for (i in 0 until PAGE_SIZE) {
@@ -160,18 +161,17 @@ object LockScreenCard {
     }
 
     @SuppressLint("MissingPermission")
-    fun show(ctx: Context) {
+    fun show(ctx: Context, state: JSONObject? = PlannerStorage.load(ctx)) {
         if (!isEnabled(ctx)) return
         ensureChannel(ctx)
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
 
-        val state = PlannerStorage.load(ctx)
         val rows = state?.let { PlannerStorage.rows(it) } ?: emptyList()
         val tasks = rows.filter { !it.isHeader }
         val doneCount = tasks.count { it.done }
-        val big = buildExpandedViews(ctx, state)
+        val big = buildExpandedViews(ctx, state, rows)
 
         val collapsed = RemoteViews(ctx.packageName, R.layout.lock_planner_collapsed)
         collapsed.setTextViewText(R.id.lctitle, PlannerStorage.title(state))

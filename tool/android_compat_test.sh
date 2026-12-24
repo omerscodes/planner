@@ -23,11 +23,17 @@ wait_for_home() {
   return 1
 }
 adb install "$flutter_apk"
-adb shell am start -W -n com.planner.app/.MainActivity
+adb shell am start -W -n com.planner.app/.MainActivity | tee "$out/cold-launch.txt"
 wait_for_home
 adb exec-out screencap -p > "$out/first-launch.png"
+adb shell dumpsys meminfo com.planner.app > "$out/foreground-memory.txt"
+adb shell dumpsys gfxinfo com.planner.app > "$out/rendering.txt"
+adb shell input keyevent KEYCODE_HOME
+sleep 15
+adb shell dumpsys meminfo com.planner.app > "$out/background-memory.txt"
+adb shell dumpsys batterystats com.planner.app > "$out/battery-observation.txt" || true
 adb shell am force-stop com.planner.app
-adb shell am start -W -n com.planner.app/.MainActivity
+adb shell am start -W -n com.planner.app/.MainActivity | tee "$out/relaunch-time.txt"
 wait_for_home
 adb exec-out screencap -p > "$out/relaunch.png"
 adb uninstall com.planner.app

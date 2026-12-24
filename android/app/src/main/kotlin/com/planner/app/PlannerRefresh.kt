@@ -7,9 +7,12 @@ import android.util.Log
  * others or a future reset from being refreshed. No service or screen wake-up. */
 object PlannerRefresh {
     fun run(ctx: Context) {
-        attempt("widget") { PlannerWidgetProvider.refreshAll(ctx) }
-        attempt("lock card") { LockScreenCard.refresh(ctx) }
-        attempt("reset alarm") { PlannerStorage.scheduleResetRefresh(ctx) }
+        // All surfaces render one consistent view of the committed state.
+        // Avoid reparsing the full snapshot/journal for each widget instance.
+        val state = PlannerStorage.load(ctx)
+        attempt("widget") { PlannerWidgetProvider.refreshAll(ctx, state) }
+        attempt("lock card") { LockScreenCard.refresh(ctx, state) }
+        attempt("reset alarm") { PlannerStorage.scheduleResetRefresh(ctx, state) }
     }
 
     fun attempt(label: String, work: () -> Unit) {

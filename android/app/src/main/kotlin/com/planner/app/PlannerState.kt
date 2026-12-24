@@ -68,11 +68,22 @@ object PlannerStorage {
     fun readSnapshot(ctx: Context): String? =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
 
+    private fun validateSnapshot(state: JSONObject) {
+        for (key in listOf("tasks", "categories")) {
+            val rows = state.getJSONArray(key)
+            val ids = HashSet<String>()
+            for (i in 0 until rows.length()) {
+                val id = rows.getJSONObject(i).getString("id")
+                require(id.isNotBlank() && ids.add(id)) { "Invalid snapshot IDs" }
+            }
+        }
+    }
+
     /** Acknowledgment is only safe after this synchronous disk commit. */
     @Synchronized
     fun publish(ctx: Context, raw: String) {
         val state = JSONObject(raw)
-        require(state.optJSONArray("categories") != null && state.optJSONArray("tasks") != null)
+        validateSnapshot(state)
         require(state.optInt("nativeJournalVersion") == 1)
         check(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY, raw).commit()) { "Could not persist Planner snapshot" }
@@ -151,14 +162,7 @@ object PlannerStorage {
             val state = JSONObject(raw)
             // A syntactically valid but incomplete snapshot must not be
             // mistaken for an empty task list (e.g. by the reminder receiver).
-            val tasks = state.getJSONArray("tasks")
-            val categories = state.getJSONArray("categories")
-            for (i in 0 until tasks.length()) {
-                require(tasks.getJSONObject(i).optString("id").isNotBlank())
-            }
-            for (i in 0 until categories.length()) {
-                require(categories.getJSONObject(i).optString("id").isNotBlank())
-            }
+            validateSnapshot(state)
             val actions = journal(ctx)
             val applied = state.optJSONArray("appliedNativeActions") ?: JSONArray()
             val accepted = (0 until applied.length()).map { applied.getString(it) }.toHashSet()
@@ -222,8 +226,23 @@ object PlannerStorage {
         if (page != cur) saveJournal(ctx, journal(ctx).put(action("page").put("page", page)))
     }
 
+    /** Build tomorrow's wall-clock boundary independently of today's DST
+     * normalization. A skipped local hour should not shift tomorrow's alarm. */
+    fun nextResetAt(now: Long, hour: Int, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): Long {
+        fun at(days: Int): Long = Calendar.getInstance(zone).apply {
+            timeInMillis = now
+            add(Calendar.DAY_OF_YEAR, days)
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val today = at(0)
+        return if (today > now) today else at(1)
+    }
+
     /** A best-effort inexact reset refresh while a widget or card is enabled. */
-    fun scheduleResetRefresh(ctx: Context) {
+    fun scheduleResetRefresh(ctx: Context, state: JSONObject? = load(ctx)) {
         val manager = ctx.getSystemService(AlarmManager::class.java)
         val intent = Intent(ctx, PlannerActionReceiver::class.java)
             .setAction(PlannerActionReceiver.ACTION_RESET_REFRESH)
@@ -235,7 +254,7 @@ object PlannerStorage {
             manager.cancel(pending)
             return
         }
-        val cats = load(ctx)?.optJSONArray("categories") ?: run {
+        val cats = state?.optJSONArray("categories") ?: run {
             manager.cancel(pending)
             return
         }
@@ -244,13 +263,7 @@ object PlannerStorage {
         for (i in 0 until cats.length()) {
             val hour = cats.getJSONObject(i).optInt("resetHour", -1)
             if (hour !in 0..23) continue
-            val at = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, hour)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-                if (timeInMillis <= now) add(Calendar.DAY_OF_YEAR, 1)
-            }
+            val at = nextResetAt(now, hour)
             earliest = minOf(earliest, at.timeInMillis)
         }
         if (earliest == Long.MAX_VALUE) manager.cancel(pending)

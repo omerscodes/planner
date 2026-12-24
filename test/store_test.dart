@@ -1314,6 +1314,110 @@ void main() {
       expect(jsonDecode(b.stored!)['appTitle'], 'My planner');
     });
 
+    test('app completion at reset boundary belongs to new day', () async {
+      final b = JournalBridge();
+      final s = make(b, PlannerDb(path: inMemoryDatabasePath));
+      await s.init();
+      await s.toggleTask('t_seed_3');
+      clock = DateTime(2026, 11, 23, 6);
+      // The timer has not run yet. A completion must happen after the reset.
+      await s.toggleTask('t_seed_3');
+      expect(task(s, 't_seed_3').isDone, isTrue);
+      await s.checkDailyReset();
+      expect(task(s, 't_seed_3').isDone, isTrue);
+      clock = DateTime(2026, 11, 22, 5);
+      await s.onResume();
+      expect(task(s, 't_seed_3').isDone, isTrue);
+    });
+
+    test('missing first-run marker never reseeds or overwrites user content', () async {
+      final b = JournalBridge();
+      final db = PlannerDb(path: inMemoryDatabasePath);
+      final first = make(b, db);
+      await first.init();
+      await first.updateList('tasks', title: 'My personal list');
+      await first.toggleTask('t_seed_1');
+      await first.addTask(title: 'Keep this', categoryId: 'tasks');
+      await db.transaction((txn) => txn.deleteMeta('seeded'));
+      final restarted = make(b, db);
+      await restarted.init();
+      expect(restarted.ready, isTrue);
+      expect(restarted.tasks, hasLength(12));
+      expect(task(restarted, 't_seed_1').isDone, isTrue);
+      expect(restarted.categories.firstWhere((c) => c.id == 'tasks').title, 'My personal list');
+      expect(restarted.tasks.any((t) => t.title == 'Keep this'), isTrue);
+    });
+
+    test('a missing built-in category is recovered without losing tasks', () async {
+      final b = JournalBridge();
+      final db = PlannerDb(path: inMemoryDatabasePath);
+      final first = make(b, db);
+      await first.init();
+      final count = first.tasks.length;
+      await db.deleteCategory('tasks');
+      final restarted = make(b, db);
+      await restarted.init();
+      expect(restarted.ready, isTrue);
+      expect(restarted.categories.any((c) => c.id == 'tasks' && c.isSystemDefault), isTrue);
+      expect(restarted.tasks, hasLength(count));
+      expect(restarted.recoveries, contains('categories'));
+    });
+
+    test('editing or hiding titles preserves an overdue Android reminder retry', () async {
+      final b = JournalBridge();
+      final r = FakeReminders();
+      final s = PlannerStore(db: PlannerDb(path: inMemoryDatabasePath), bridge: b,
+          reminders: r, now: () => clock);
+      clock = DateTime(2026, 11, 22, 10);
+      await s.init();
+      final at = clock.add(const Duration(minutes: 1));
+      await s.addTask(title: 'Due soon', categoryId: 'tasks', reminderAt: at);
+      final id = s.tasks.firstWhere((t) => t.title == 'Due soon').id;
+      clock = clock.add(const Duration(minutes: 2));
+      await s.setHideTaskTitles(true);
+      await s.updateTask(id, title: 'Changed title', categoryId: 'tasks', reminderAt: at);
+      expect(r.cancelled, isNot(contains(id)));
+      await s.toggleTask(id);
+      expect(r.cancelled, contains(id));
+    });
+
+    test('large task set, mixed app edits and native actions persist across restart', () async {
+      final dir = await Directory.systemTemp.createTemp('planner_stress');
+      addTearDown(() => dir.delete(recursive: true));
+      final db = PlannerDb(path: '${dir.path}/planner.db');
+      final b = JournalBridge();
+      final s = make(b, db);
+      await s.init();
+      final stopwatch = Stopwatch()..start();
+      await db.saveTasks(List.generate(200, (i) => Task(
+          id: 'stress_$i', title: 'Task $i', categoryId: 'tasks',
+          createdAt: clock.add(Duration(seconds: i)))));
+      await s.onResume();
+      for (var i = 0; i < 100; i++) {
+        b.actions.add(done('stress-action-$i', 'stress_$i', true));
+      }
+      b.duringWrite = () => b.actions.add(done('late-stress', 'stress_199', true));
+      await Future.wait([
+        s.setText('appTitle', 'Stress planner'),
+        s.addTask(title: 'App addition while syncing', categoryId: 'tasks'),
+        s.setAccent('violet'),
+      ]);
+      await s.checkNativeChanges();
+      expect(b.actions, isEmpty);
+      await db.close();
+      final reopenedDb = PlannerDb(path: '${dir.path}/planner.db');
+      final restored = make(b, reopenedDb);
+      await restored.init();
+      expect(restored.ready, isTrue);
+      expect(restored.tasks, hasLength(212));
+      expect(restored.tasks.where((t) => t.id.startsWith('stress_') && t.isDone), hasLength(101));
+      expect(restored.appTitle, 'Stress planner');
+      expect(restored.tasks.any((t) => t.title == 'App addition while syncing'), isTrue);
+      await reopenedDb.close();
+      // Observation, not a flaky duration threshold on shared CI hardware.
+      print('Planner stress scenario: ${stopwatch.elapsedMilliseconds} ms');
+    });
+
     test('corrupt database restores full private task data and settings', () async {
       final dir = await Directory.systemTemp.createTemp('planner_backup');
       addTearDown(() => dir.delete(recursive: true));

@@ -443,6 +443,49 @@ class _SettingsSheet extends StatelessWidget {
         },
       );
 
+  Future<void> _showAndroidSetup(BuildContext context) => showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Widget and lock-screen setup'),
+          content: const SingleChildScrollView(
+            child: Text(
+              'Home screen: tap Add home widget and accept the Android prompt. '
+              'If no prompt appears, long-press an empty home screen, select Widgets, '
+              'find Planner and drag it onto the screen. Resize it to show more tasks.\n\n'
+              'Lock screen: enable Lock Screen card in Planner, allow notifications '
+              'and allow notification content on the lock screen in Android settings. '
+              'Expand the card to view and check tasks. Your phone may require unlocking.\n\n'
+              'For privacy, enable Hide task titles. If reminders or the card disappear, '
+              'check notification and battery settings; reopen Planner after a force stop.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                final requested = await store.requestWidgetPin();
+                if (!dialogContext.mounted) return;
+                if (requested) {
+                  Navigator.pop(dialogContext);
+                } else {
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    const SnackBar(content: Text('Use the manual Widgets instructions above.')),
+                  );
+                }
+              },
+              child: const Text('Add home widget'),
+            ),
+            TextButton(
+              onPressed: store.openNotificationSettings,
+              child: const Text('Notification settings'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final t = PTokens.of(context);
@@ -551,6 +594,13 @@ class _SettingsSheet extends StatelessWidget {
               title: const Text('Android notification settings'),
               subtitle: const Text('Allow notifications and lock-screen access'),
               onTap: store.openNotificationSettings,
+            ),
+          if (defaultTargetPlatform == TargetPlatform.android)
+            ListTile(
+              leading: const Icon(Icons.widgets_outlined),
+              title: const Text('Widget and lock-screen setup'),
+              subtitle: const Text('Add a widget and enable lock-screen tasks'),
+              onTap: () => _showAndroidSetup(context),
             ),
           const Divider(),
           ListTile(

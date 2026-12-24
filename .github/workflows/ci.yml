@@ -3,6 +3,11 @@ name: CI
 on:
   push:
   workflow_dispatch:
+    inputs:
+      upgrade_baseline_run:
+        description: 'Optional earlier CI run ID for an in-place APK upgrade regression'
+        required: false
+        type: string
 
 jobs:
   flutter:
@@ -108,7 +113,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 35]
+        api: [30, 35, 36]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -140,6 +145,66 @@ jobs:
         with:
           name: planner-android-api-${{ matrix.api }}-qa
           path: ${{ runner.temp }}/compat-qa
+          if-no-files-found: warn
+
+  android-upgrade:
+    needs: flutter
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve previous build
+        id: baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_SHA: ${{ github.event.before }}
+          REQUESTED_RUN: ${{ inputs.upgrade_baseline_run }}
+        run: |
+          run_id="$REQUESTED_RUN"
+          if [ -z "$run_id" ] && [[ "$PREVIOUS_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            run_id=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name=planner-debug-apk -f per_page=100 | jq -r --arg sha "$PREVIOUS_SHA" '[.artifacts[] | select(.expired == false and .workflow_run.head_sha == $sha)] | first | .workflow_run.id // empty')
+          fi
+          if [[ "$run_id" =~ ^[0-9]+$ ]]; then
+            echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No prior APK available; manually dispatch CI with an earlier baseline run ID."
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.baseline.outputs.run_id != ''
+        with:
+          name: planner-debug-apk
+          run-id: ${{ steps.baseline.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/upgrade-old
+      - uses: actions/download-artifact@v4
+        if: steps.baseline.outputs.run_id != ''
+        with:
+          name: planner-debug-apk
+          path: ${{ runner.temp }}/upgrade-new
+      - name: Enable KVM
+        if: steps.baseline.outputs.run_id != ''
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify old-to-new in-place APK update
+        if: steps.baseline.outputs.run_id != ''
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: bash tool/android_upgrade_test.sh "$RUNNER_TEMP/upgrade-old/app-debug.apk" "$RUNNER_TEMP/upgrade-new/app-debug.apk" "$RUNNER_TEMP/upgrade-qa"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.baseline.outputs.run_id != ''
+        with:
+          name: planner-android-upgrade-qa
+          path: ${{ runner.temp }}/upgrade-qa
           if-no-files-found: warn
 
   swift-shared:

@@ -151,7 +151,12 @@ class PlannerStore extends ChangeNotifier {
   }
 
   Future<String> diagnostics() async {
-    final raw = await _bridge.read();
+    String? raw;
+    try {
+      raw = await _bridge.read();
+    } catch (e, st) {
+      _report('diagnostics snapshot', e, st);
+    }
     final snap = raw == null ? null : WidgetSyncBridge.parse(raw);
     final now = _now();
     final resets = categories
@@ -172,6 +177,8 @@ class PlannerStore extends ChangeNotifier {
       'Lock Screen card: ${lockScreen ? 'on' : 'off'}',
       'Shared snapshot: ${snap == null ? 'missing' : '${snap.tasks.length} tasks, updated ${snap.updatedAt}'}',
       'Page: $currentPage',
+      'Widget sync: ${_syncPending ? 'retry pending' : 'no known pending error'}',
+      'Local recovery: ${recoveries.isEmpty ? 'none this session' : recoveries.join(', ')}',
       if (defaultTargetPlatform == TargetPlatform.android && native.isEmpty)
         'Native diagnostics unavailable',
       for (final entry in native.entries) '${entry.key}: ${entry.value}',
@@ -179,10 +186,20 @@ class PlannerStore extends ChangeNotifier {
   }
 
   Future<void> openNotificationSettings() => _lock.notificationSettings();
+  Future<bool> requestWidgetPin() => _lock.requestWidgetPin();
 
   Future<void> _init() async {
     await _bridge.init();
-    if (await _db.getMeta('seeded') == null) await _seed();
+    if (await _db.getMeta('seeded') == null) {
+      // A lost first-run marker must never overwrite real tasks or custom
+      // list names. Seed only a completely empty database.
+      if ((await _db.categories()).isEmpty && (await _db.tasks()).isEmpty) {
+        await _seed();
+      } else {
+        await _db.setMeta('seeded', '1');
+        if (!recoveries.contains('first-run marker')) recoveries.add('first-run marker');
+      }
+    }
     _noteDbRecovery();
     await _healOrphans();
     lockScreen = (await _db.getMeta('lockScreen') ?? '0') == '1';
@@ -221,7 +238,7 @@ class PlannerStore extends ChangeNotifier {
       return;
     }
     try {
-      await _apply(_dailyReset);
+      await _apply(() async {});
       if (lockScreen) await _lock.start(requestPermission: false);
     } catch (e, st) {
       _report('resume', e, st); // never let a lifecycle callback throw
@@ -352,7 +369,7 @@ class PlannerStore extends ChangeNotifier {
       rethrow;
     }
     if (actions.isEmpty) return;
-    final changed = <Task>[];
+    final changed = <String, Task>{};
     final accepted = <String>[];
     await _db.transaction((txn) async {
       for (final a in actions) {
@@ -368,7 +385,7 @@ class PlannerStore extends ChangeNotifier {
             if (t != null && t.isDone != a['done']) {
               final next = t.copyWith(isDone: a['done'] as bool);
               await txn.saveTasks([next]);
-              changed.add(next);
+              changed[next.id] = next;
             }
           } else if (kind == 'page' && a['page'] is int) {
             await txn.setMeta('currentPage', '${max(0, a['page'] as int)}');
@@ -377,7 +394,9 @@ class PlannerStore extends ChangeNotifier {
               _validDayKey(a['day'] as String)) {
             for (final c in await txn.categories()) {
               if (c.id == a['categoryId'] && c.resetHour == a['hour']) {
-                changed.addAll(await _resetCategory(txn, c, a['day'] as String));
+                for (final t in await _resetCategory(txn, c, a['day'] as String)) {
+                  changed[t.id] = t;
+                }
                 break;
               }
             }
@@ -390,7 +409,7 @@ class PlannerStore extends ChangeNotifier {
       }
     });
     _nativeAcks.addAll(accepted);
-    for (final t in changed) {
+    for (final t in changed.values) {
       await _syncReminder(t);
     }
   }
@@ -415,8 +434,14 @@ class PlannerStore extends ChangeNotifier {
   /// Tasks whose list no longer exists (e.g. a partial restore) would be
   /// invisible everywhere, so they move back to Tasks.
   Future<void> _healOrphans() async {
-    final ids = {for (final c in await _db.categories()) c.id};
-    if (!ids.contains('tasks')) return;
+    final existing = await _db.categories();
+    final ids = {for (final c in existing) c.id};
+    final missing = _defaultCategories.where((c) => !ids.contains(c.id)).toList();
+    if (missing.isNotEmpty) {
+      await _db.saveCategories(missing);
+      ids.addAll(missing.map((c) => c.id));
+      if (!recoveries.contains('categories')) recoveries.add('categories');
+    }
     final fixed = [
       for (final t in await _db.tasks())
         if (!ids.contains(t.categoryId)) t.copyWith(categoryId: 'tasks'),
@@ -488,7 +513,7 @@ class PlannerStore extends ChangeNotifier {
     _checkingNative = true;
     try {
       if (_syncPending || (await _bridge.readNativeActions()).isNotEmpty) {
-        await _apply(_dailyReset);
+        await _apply(() async {});
       }
     } catch (e, st) {
       _report('foreground native sync', e, st);
@@ -522,6 +547,10 @@ class PlannerStore extends ChangeNotifier {
     // the app last wrote it. Merge that first so this write can't undo it.
     await _reconcile();
     await _reconcileNativeActions();
+    // A user action at the reset boundary belongs to the new day, even if the
+    // foreground timer has not fired yet. Native actions carry their own
+    // preceding reset marker and are reconciled before this check.
+    await _dailyReset();
     await _reload();
     await work();
     // A native tap that landed while the work ran is merged before this
@@ -563,7 +592,9 @@ class PlannerStore extends ChangeNotifier {
     if (at != null && !t.isDone && at.isAfter(_now())) {
       await _reminders.schedule(
           t.id, at, ReminderBridge.textFor(t.title, hide: hideTaskTitles));
-    } else {
+    } else if (!_bridge.usesNativeJournal || at == null || t.isDone) {
+      // On Android an overdue open reminder may be in a bounded native retry.
+      // Reconciliation can retain it if still valid or cancel if its date changed.
       await _reminders.cancel(t.id);
     }
   }
@@ -775,7 +806,10 @@ class PlannerStore extends ChangeNotifier {
         ]);
         if (resetHour != null && resetHour != c.resetHour) {
           // Count from now, so enabling or moving a reset can't fire one immediately.
-          await txn.setMeta('lastReset_$id', _dayKey(_now(), resetHour));
+          final day = _dayKey(_now(), resetHour);
+          final previous = await txn.getMeta('lastReset_$id');
+          await txn.setMeta('lastReset_$id',
+              previous != null && previous.compareTo(day) > 0 ? previous : day);
         }
         });
       });
@@ -834,8 +868,7 @@ class PlannerStore extends ChangeNotifier {
 
   // -------------------------------------------------------------------- seed
 
-  Future<void> _seed() => _db.transaction((txn) async {
-    await txn.saveCategories(const [
+  static const _defaultCategories = [
       Category(
           id: 'important',
           title: 'Important Tasks',
@@ -855,7 +888,10 @@ class PlannerStore extends ChangeNotifier {
           sortOrder: 2,
           isSystemDefault: true,
           iconId: 'list'),
-    ]);
+    ];
+
+  Future<void> _seed() => _db.transaction((txn) async {
+    await txn.saveCategories(_defaultCategories);
     final base = _now().toUtc();
     var n = 0;
     Task t(String title, String cat,

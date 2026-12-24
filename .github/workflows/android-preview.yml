@@ -6,6 +6,10 @@ on:
       - feature/android-phase3-device-qa
     paths:
       - 'tool/android_preview.py'
+      - 'lib/**'
+      - 'android/**'
+      - 'pubspec.yaml'
+      - 'tool/bootstrap_android.py'
       - '.github/workflows/android-preview.yml'
   workflow_dispatch:
     inputs:

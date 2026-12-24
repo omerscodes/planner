@@ -48,3 +48,16 @@ For additional emulator evidence, run **Actions → Android screen captures → 
 In Planner, open profile → **Diagnostics → Copy**. Share the output, phone model/OS, test ID, exact steps, expected vs actual, screenshot/video if helpful and clock time for reminder failures. The new diagnostics contain counts, notification/channel state and Android API version, not task or list titles. Avoid sharing real task contents or logs containing personal data. Do not clear storage or uninstall until data is preserved.
 
 The physical acceptance gate is not passed until these checks are performed on a real phone. Do not claim exact alarm delivery; Android inexact alarms and secure lock-screen interactions are system/OEM dependent. 
+
+## Phase 4A release-candidate functionality
+
+Candidate 1.0.0+4 extends CI to API 36 (Android 16), while keeping API 30/34/35. The former API 30 journal-publication test now uses the production widget RemoteViews PendingIntent rather than a raw test-only broadcast; the earlier API 30 real-click test had passed. Results must be checked on the new CI run, not inferred from the previous run.
+
+- Settings → Widget and lock-screen setup contains manual instructions and an optional launcher pin request. Confirm placement in the launcher; requesting a pin is not proof that it was accepted.
+- Due daily resets execute before new in-app mutations; changing the clock backward or adjusting the reset hour cannot repeat a previous logical day. The native reset alarm computes the next day's local boundary independently of DST normalization.
+- A missing first-run marker or built-in list no longer causes reseeding or hidden tasks. Invalid native snapshots are rejected before replacing the previous valid state. Android manifests explicitly exclude app data from automatic backups/transfers; the app's two local checkpoint slots remain in app-private storage. Uninstalling or clearing storage may erase everything.
+- Multiple native actions are reconciled in order with durable receipts; reminder side effects are coalesced to the final task state. The widget and lock card render one native state per refresh. The test suite includes a 200-task concurrent-edit/restart case.
+- The upgrade job uses two actual debug APKs signed with a disposable CI-only key, completes a task inside the older app, records a separate real home-widget action, installs the candidate with `adb install -r`, and checks both changes and task/list preservation. It must not be run on a personal phone. CI can also be manually dispatched with an earlier run ID as a baseline. An unavailable baseline is explicitly reported rather than claimed as a passed upgrade.
+- Android compatibility artifacts include measured startup times, memory, rendering and short background battery observations. These are not device-specific battery guarantees. Overnight idle, Doze, actual reboot, OEM battery settings and secure-keyguard policy still require physical QA.
+
+No production signing, store registration, release submission, or iOS release changes are included in this phase.

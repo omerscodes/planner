@@ -50,6 +50,17 @@ text = gradle.read_text()
 text = re.sub(r"""(namespace\s*=?\s*)(["'])[^"']*\2""", rf'\1"{APP_ID}"', text)
 text = re.sub(r"""(applicationId\s*=?\s*)(["'])[^"']*\2""", rf'\1"{APP_ID}"', text)
 text = re.sub(r"(minSdk(?:Version)?\s*=?\s*)(?:flutter\.minSdkVersion|\d+)", r"\g<1>26", text)
+# Keep the current Flutter SDK when it exceeds 36; pin the minimum target
+# for the verified Android release rather than relying on an older template.
+for field in ("compileSdk", "targetSdk"):
+    pattern = rf"({field}(?:Version)?\s*=?\s*)(?:flutter\.{field}Version|\d+)"
+    def bump(match):
+        old = match.group(0)[len(match.group(1)):]
+        return match.group(1) + str(max(36, int(old))) if old.isdigit() else match.group(1) + "maxOf(36, " + old + ")" if gradle.suffix == ".kts" else match.group(1) + "Math.max(36, " + old + ")"
+    if "maxOf(36, flutter." + field + "Version)" not in text and "Math.max(36, flutter." + field + "Version)" not in text:
+        text, n = re.subn(pattern, bump, text, count=1)
+        if n != 1:
+            sys.exit(f"{field} not found in Flutter template")
 if "androidx.test.runner.AndroidJUnitRunner" not in text:
     runner = ('testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"'
               if gradle.suffix == ".kts" else 'testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"')
@@ -83,8 +94,8 @@ perms = [
 for perm in perms:
     if perm not in m:
         m = re.sub(r"(<manifest[^>]*>)", rf'\1\n    <uses-permission android:name="{perm}" />', m, count=1)
-m = re.sub(r'android:allowBackup="[^"]*"', '', m)
-m = re.sub(r'(<application\b)', r'\1 android:allowBackup="false"', m, count=1)
+m = re.sub(r'android:(?:allowBackup|dataExtractionRules|fullBackupContent)="[^"]*"', '', m)
+m = re.sub(r'(<application\b)', r'\1 android:allowBackup="false" android:fullBackupContent="@xml/planner_backup_rules" android:dataExtractionRules="@xml/planner_data_extraction_rules"', m, count=1)
 m = re.sub(r'android:label="[^"]*"', 'android:label="Planner"', m, count=1)
 if ".ReminderReceiver" not in m:
     m = m.replace("</application>", '    <receiver android:name=".ReminderReceiver" android:exported="false" />\n    </application>', 1)

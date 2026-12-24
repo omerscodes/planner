@@ -30,8 +30,12 @@ class MainActivity : FlutterActivity() {
                         val ctx = applicationContext
                         val json = call.argument<String>("json")
                             ?: throw IllegalArgumentException("Missing snapshot")
-                        PlannerStorage.publish(ctx, json)
                         val state = org.json.JSONObject(json)
+                        PlannerStorage.publish(ctx, json)
+                        // Privacy can change after a one-shot reminder was posted.
+                        // Reconciliation only knows pending reminders, so explicitly
+                        // remove already-posted reminders containing old titles.
+                        if (state.optBoolean("hideTaskTitles")) ReminderScheduler.dismissAllPosted(ctx, privateOnly = true)
                         LockScreenCard.syncEnabled(ctx, state.optBoolean("lockScreenEnabled"))
                         PlannerRefresh.run(ctx)
                         result.success(true)
@@ -82,6 +86,12 @@ class MainActivity : FlutterActivity() {
                         "Native actions pending" to count,
                         "Native reminder records" to ReminderScheduler.count(ctx).toString(),
                     ))
+                }
+                "pinWidget" -> {
+                    val manager = AppWidgetManager.getInstance(this)
+                    val requested = manager.isRequestPinAppWidgetSupported &&
+                        manager.requestPinAppWidget(ComponentName(this, PlannerWidgetProvider::class.java), null, null)
+                    result.success(requested)
                 }
                 "notificationSettings" -> {
                     startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)

@@ -80,9 +80,12 @@ class PlannerAndroidTest {
 
     @Test fun widgetActionSurvivesSnapshotPublicationAndAcknowledgment() {
         val raw = snapshot.getString(key, null)
-        ctx.sendBroadcast(Intent(ctx, PlannerActionReceiver::class.java)
-            .setAction(PlannerActionReceiver.ACTION_TOGGLE)
-            .putExtra(PlannerActionReceiver.EXTRA_TASK_ID, "t0"))
+        // Exercise the actual immutable widget PendingIntent, not an artificial
+        // direct broadcast (Android 11 can defer it in fresh instrumentation).
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val widget = PlannerWidgetProvider.buildViews(ctx).apply(ctx, FrameLayout(ctx))
+            assertTrue(widget.findViewById<View>(R.id.chk1).performClick())
+        }
         eventually { actions().length() == 1 }
         assertEquals(raw, snapshot.getString(key, null))
         assertTrue(task(PlannerStorage.load(ctx)).getBoolean("isDone"))
@@ -315,6 +318,42 @@ class PlannerAndroidTest {
         assertEquals(at, repaired.getLong("triggerAt"))
         ReminderScheduler.reconcile(ctx, plan)
         assertEquals(repaired.toString(), reminders.getString("t0", null))
+    }
+
+    @Test fun daylightSavingResetUsesNextLocalDayNotShiftedHour() {
+        val zone = java.util.TimeZone.getTimeZone("America/New_York")
+        val now = java.util.Calendar.getInstance(zone).apply {
+            clear()
+            set(2026, java.util.Calendar.MARCH, 8, 4, 0)
+        }
+        val next = java.util.Calendar.getInstance(zone).apply {
+            timeInMillis = PlannerStorage.nextResetAt(now.timeInMillis, 2, zone)
+        }
+        assertEquals(9, next.get(java.util.Calendar.DAY_OF_MONTH))
+        assertEquals(2, next.get(java.util.Calendar.HOUR_OF_DAY))
+    }
+
+    @Test fun invalidSnapshotCannotReplaceLastKnownGoodState() {
+        val good = fixture().put("nativeJournalVersion", 1)
+        PlannerStorage.publish(ctx, good.toString())
+        val bad = fixture().put("nativeJournalVersion", 1)
+        task(bad, 1).put("id", "t0")
+        try {
+            PlannerStorage.publish(ctx, bad.toString())
+            fail("Duplicate task ID was accepted")
+        } catch (_: IllegalArgumentException) {}
+        assertEquals(good.toString(), PlannerStorage.readSnapshot(ctx))
+    }
+
+    @Test fun hidingTitlesRemovesPreviouslyPostedPrivateReminder() {
+        val record = JSONObject().put("at", System.currentTimeMillis() - 1000)
+            .put("token", "due").put("title", "private sample")
+        reminders.edit().putString("t0", record.toString()).commit()
+        ReminderScheduler.fire(ctx, "t0", "due")
+        eventually { notice(tag = "t0") != null }
+        ReminderScheduler.dismissAllPosted(ctx, privateOnly = true)
+        eventually { notice(tag = "t0") == null }
+        assertFalse(reminders.contains("t0"))
     }
 
     @Test fun bootAndClockChangeRestoreFutureReminder() {

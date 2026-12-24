@@ -20,6 +20,14 @@ class LockScreenBridge {
 
   Future<void> notificationSettings() => _call('notificationSettings');
 
+  Future<bool> requestWidgetPin() async {
+    try {
+      return await _channel.invokeMethod<bool>('pinWidget') == true;
+    } catch (_) {
+      return false; // manual instructions remain available
+    }
+  }
+
   Future<void> _call(String method, [Map<String, dynamic>? args]) async {
     try {
       await _channel.invokeMethod<bool>(method, args);
