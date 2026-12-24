@@ -25,6 +25,22 @@ def adb(*args, check=True, timeout=45):
     return result
 
 
+def parse_kernel_page_size(smaps):
+    # /proc/self/smaps exposes actual kernel page size on older Android
+    # versions whose toybox does not include getconf.
+    sizes = {int(n) * 1024 for n in re.findall(rb"^KernelPageSize:\s+(\d+) kB\s*$", smaps, re.M)}
+    if len(sizes) != 1:
+        raise RuntimeError(f"Could not determine unambiguous kernel page size: {sizes}")
+    return sizes.pop()
+
+
+def read_page_size():
+    result = adb("shell", "getconf", "PAGE_SIZE", check=False)
+    if result.returncode == 0 and result.stdout.strip().isdigit():
+        return int(result.stdout.strip())
+    return parse_kernel_page_size(adb("shell", "cat", "/proc/self/smaps").stdout)
+
+
 def notification_permission_required(api):
     return api >= 33
 
@@ -146,7 +162,7 @@ class ReleaseRuntime:
         self.shot(stage)
 
     def run(self):
-        page = int(adb("shell", "getconf", "PAGE_SIZE").stdout.strip())
+        page = read_page_size()
         self.result["pageSize"] = page
         self.result["api"] = int(adb("shell", "getprop", "ro.build.version.sdk").stdout.strip())
         if page != self.expected:

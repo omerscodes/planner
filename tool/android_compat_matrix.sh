@@ -6,7 +6,7 @@ mkdir -p "$out/release" "$out/debug-native"
 adb shell getprop > "$out/device-properties.txt"
 adb shell cat /proc/meminfo > "$out/device-memory.txt"
 actual_api=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
-actual_page=$(adb shell getconf PAGE_SIZE | tr -d '\r')
+actual_page=$(python3 -c 'import sys; sys.path.insert(0, "tool"); from android_release_runtime import read_page_size; print(read_page_size())')
 [[ "$actual_api" == "$api" && "$actual_page" == "$page" ]]
 sha256sum "$release" "$debug" "$native/target.apk" "$native/test.apk" > "$out/apk-sha256.txt"
 # Keep evidence and independently run both suites when one fails. The release

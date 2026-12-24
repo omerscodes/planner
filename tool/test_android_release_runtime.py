@@ -2,7 +2,7 @@
 import unittest
 import xml.etree.ElementTree as ET
 
-from android_release_runtime import PACKAGE, TASK, bounds, checkbox_for, find_label, notification_permission_required
+from android_release_runtime import PACKAGE, TASK, bounds, checkbox_for, find_label, notification_permission_required, parse_kernel_page_size
 
 
 def fixture():
@@ -20,6 +20,15 @@ def fixture():
 
 
 class RuntimeSelectorsTest(unittest.TestCase):
+    def test_kernel_page_size_from_older_android_proc(self):
+        for kb in (4, 16):
+            self.assertEqual(parse_kernel_page_size(
+                f"KernelPageSize:  {kb} kB\nMMUPageSize:     {kb} kB\nKernelPageSize: {kb} kB\n".encode()
+            ), kb * 1024)
+        for invalid in (b"", b"KernelPageSize: 4 kB\nKernelPageSize: 16 kB\n"):
+            with self.assertRaises(RuntimeError):
+                parse_kernel_page_size(invalid)
+
     def test_notification_permission_only_exists_since_api_33(self):
         for api in range(26, 37):
             self.assertEqual(notification_permission_required(api), api >= 33)

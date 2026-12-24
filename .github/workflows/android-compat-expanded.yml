@@ -92,7 +92,7 @@ jobs:
             target: google_apis
           - api: 27
             page: 4096
-            target: google_apis
+            target: default # SDK does not provide Google APIs x86_64 for API 27.
           - api: 28
             page: 4096
             target: google_apis
