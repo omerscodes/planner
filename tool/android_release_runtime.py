@@ -25,6 +25,10 @@ def adb(*args, check=True, timeout=45):
     return result
 
 
+def notification_permission_required(api):
+    return api >= 33
+
+
 def label(node):
     return " ".join(node.get(key, "") for key in ("text", "content-desc")).strip()
 
@@ -60,10 +64,11 @@ def checkbox_for(root, title):
 
 
 class ReleaseRuntime:
-    def __init__(self, out, apk, expected):
+    def __init__(self, out, apk, expected, expected_api=None):
         self.out = out
         self.apk = apk
         self.expected = expected
+        self.expected_api = expected_api
         self.out.mkdir(parents=True, exist_ok=True)
         self.stage = "setup"
         self.result = {"status": "failed", "apk": apk.name,
@@ -146,10 +151,13 @@ class ReleaseRuntime:
         self.result["api"] = int(adb("shell", "getprop", "ro.build.version.sdk").stdout.strip())
         if page != self.expected:
             raise RuntimeError(f"Wrong emulator page size: {page}; expected {self.expected}")
+        if self.expected_api is not None and self.result["api"] != self.expected_api:
+            raise RuntimeError(f"Wrong emulator API: {self.result['api']}; expected {self.expected_api}")
         self.result["apkSha256"] = hashlib.sha256(self.apk.read_bytes()).hexdigest()
         print(f"Testing API {self.result['api']}, page size {page}", flush=True)
         self.command_file("install.txt", "install", "-r", str(self.apk), timeout=120)
-        adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+        if notification_permission_required(self.result["api"]):
+            adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
         adb("shell", "wm", "dismiss-keyguard", check=False)
         adb("shell", "settings", "put", "system", "screen_off_timeout", "600000")
@@ -205,8 +213,9 @@ def main():
     parser.add_argument("out", type=pathlib.Path)
     parser.add_argument("apk", type=pathlib.Path)
     parser.add_argument("page_size", type=int, choices=(4096, 16384))
+    parser.add_argument("--api", type=int, help="Require the selected emulator API level")
     args = parser.parse_args()
-    test = ReleaseRuntime(args.out, args.apk.resolve(), args.page_size)
+    test = ReleaseRuntime(args.out, args.apk.resolve(), args.page_size, args.api)
     try:
         test.run()
     except Exception as exc:

@@ -2,7 +2,7 @@
 import unittest
 import xml.etree.ElementTree as ET
 
-from android_release_runtime import PACKAGE, TASK, bounds, checkbox_for, find_label
+from android_release_runtime import PACKAGE, TASK, bounds, checkbox_for, find_label, notification_permission_required
 
 
 def fixture():
@@ -20,6 +20,9 @@ def fixture():
 
 
 class RuntimeSelectorsTest(unittest.TestCase):
+    def test_notification_permission_only_exists_since_api_33(self):
+        for api in range(26, 37):
+            self.assertEqual(notification_permission_required(api), api >= 33)
     def test_task_specific_checkbox(self):
         self.assertEqual(bounds(checkbox_for(fixture(), TASK)), (23, 158, 67, 202))
 
