@@ -94,9 +94,11 @@ jobs:
           - api: 36
             target: google_apis
             page: 4096
+            ram: ""
           - api: 35
             target: google_apis_ps16k
             page: 16384
+            ram: 4096M
     steps:
       - uses: actions/checkout@v4
         with:
@@ -116,9 +118,12 @@ jobs:
           api-level: ${{ matrix.api }}
           arch: x86_64
           target: ${{ matrix.target }}
+          # The 16 KB Google APIs image killed a foreground 208 MB process
+          # under its default 2.5 GB guest RAM. Keep a normal 4 GB test device.
+          ram-size: ${{ matrix.ram }}
           disable-animations: true
           emulator-boot-timeout: 600
-          script: python3 tool/android_release_runtime.py "$RUNNER_TEMP/release-runtime" "$RUNNER_TEMP/qa/Planner-QA-DO-NOT-UPLOAD.apk" "${{ matrix.page }}"
+          script: mkdir -p "$RUNNER_TEMP/release-runtime" && adb shell cat /proc/meminfo > "$RUNNER_TEMP/release-runtime/device-memory.txt" && python3 tool/android_release_runtime.py "$RUNNER_TEMP/release-runtime" "$RUNNER_TEMP/qa/Planner-QA-DO-NOT-UPLOAD.apk" "${{ matrix.page }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
