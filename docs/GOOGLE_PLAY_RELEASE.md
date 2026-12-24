@@ -26,6 +26,7 @@
 ### Implemented in repository
 - [x] Native task actions, widget synchronization, lock-screen privacy controls, reminders, restart/time-zone handling and local database recovery.
 - [x] Compatibility and in-place update regression workflows.
+- [x] Expanded emulator compatibility: API 26–36, including a separate 16 KB API 35 profile; all 12 profiles passed (see evidence below).
 - [x] Release signing and separate disposable QA build pipeline.
 - [x] Explicit release permission, exported-component, API and ABI/16 KB audit gates.
 - [x] Release-mode emulator runtime checks.
@@ -63,3 +64,27 @@ Same test-signed APK SHA-256: `b9ba30e7fb4f134d124b566dadc7ac1bbbd4a045dc880bd54
 | Android 15 API 35, 16384-byte page size, 4 GB AVD | Pass: same task and APK persisted after force-stop | [Runtime recheck evidence](https://github.com/omerscodes/planner/actions/runs/51574181362/artifacts/17762829359) |
 
 The recheck used the exact same audited APK as API 36, not a debug build or a modified test binary. The regular release pipeline retains the memory change; temporary diagnostic workflows are removed. Actual phone QA and Play owner signing remain outstanding.
+
+
+## Expanded Android compatibility evidence — 24 Dec 2026
+
+[Corrected expanded workflow run 51639657900](https://github.com/omerscodes/planner/actions/runs/51639657900) completed successfully on all 12 x86_64 Android emulator profiles. It verified the exact audited release APK from release run [51574181268](https://github.com/omerscodes/planner/actions/runs/51574181268) and the debug APK plus matching native instrumentation APKs from CI run [51574744059](https://github.com/omerscodes/planner/actions/runs/51574744059). The provenance gate confirmed the same application/build/dependency sources and refused incompatible artifacts; the release hashes were verified. The original run 51639138222 passed all nine Android 10–16 profiles but could not run APIs 26–28 due to emulator tooling (API 27 Google APIs image unavailable; API 26 and 28 missing getconf). Switching API 27 to the standard system image and using an actual kernel page-size fallback resolved the infrastructure failures. Notification permission grants are gated at API 33. No app UI or application logic was changed.
+
+| Android | API | Page bytes | Release task persistence | Native integration | Evidence |
+|---|---:|---:|---|---|---|
+| 8.0 | 26 | 4096 | Pass | 19/19 | [Evidence](https://github.com/omerscodes/planner/actions/runs/51639657900/artifacts/17789372963) |
+| 8.1 | 27 | 4096 | Pass | 19/19 | [Evidence](https://github.com/omerscodes/planner/actions/runs/51639657900/artifacts/17788674264) |
+| 9 | 28 | 4096 | Pass | 19/19 | [Evidence](https://github.com/omerscodes/planner/actions/runs/51639657900/artifacts/17791015182) |
+| 10 | 29 | 4096 | Pass | 19/19 | [Evidence](https://github.com/omerscodes/planner/actions/runs/51639657900/artifacts/17789911885) |
+| 11 | 30 | 4096 | Pass | 19/19 | [Evidence](https://github.com/omerscodes/planner/actions/runs/51639657900/artifacts/17789853921) |
+| 12 | 31 | 4096 | Pass | 19/19 | [Evidence](https://github.com/omerscodes/planner/actions/runs/51639657900/artifacts/17790116418) |
+| 12L | 32 | 4096 | Pass | 19/19 | [Evidence](https://github.com/omerscodes/planner/actions/runs/51639657900/artifacts/17790990014) |
+| 13 | 33 | 4096 | Pass | 19/19 | [Evidence](https://github.com/omerscodes/planner/actions/runs/51639657900/artifacts/17790382518) |
+| 14 | 34 | 4096 | Pass | 19/19 | [Evidence](https://github.com/omerscodes/planner/actions/runs/51639657900/artifacts/17790266157) |
+| 15 | 35 | 4096 | Pass | 19/19 | [Evidence](https://github.com/omerscodes/planner/actions/runs/51639657900/artifacts/17790326659) |
+| 15 | 35 | 16384 | Pass | 19/19 | [Evidence](https://github.com/omerscodes/planner/actions/runs/51639657900/artifacts/17789967551) |
+| 16 | 36 | 4096 | Pass | 19/19 | [Evidence](https://github.com/omerscodes/planner/actions/runs/51639657900/artifacts/17790726357) |
+
+Total: **12/12 profiles passed, 228/228 native test executions passed (19 distinct tests repeated across the matrix), 12/12 release-mode task-completion and force-stop persistence checks passed, and 12/12 debug startup/restart smoke tests passed.** Each artifact contains the device configuration, APK hashes, UI hierarchy, screenshots, logs and check summaries. Physical ARM phones, OEM-specific lock-screen behavior, battery optimization, and Play-distributed installation remain unverified. Do not upload the disposable QA APK or AAB.
+
+For future releases, run **Android expanded compatibility** manually (once the workflow is on the default branch) with the completed CI and QA release-readiness run IDs for that release. Its provenance check intentionally rejects stale APKs if application/build/dependency files differ. Keep both source artifacts until the expanded run is complete.
