@@ -273,7 +273,7 @@ object PlannerStorage {
             val hour = cats.getJSONObject(i).optInt("resetHour", -1)
             if (hour !in 0..23) continue
             val at = nextResetAt(now, hour)
-            earliest = minOf(earliest, at.timeInMillis)
+            earliest = minOf(earliest, at)
         }
         if (earliest == Long.MAX_VALUE) manager.cancel(pending)
         else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, earliest, pending)
