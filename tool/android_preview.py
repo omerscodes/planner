@@ -99,6 +99,26 @@ def completed_screen():
     tap_text(root, "Completed Tasks")
     wait_for("Submit project proposal", "Clear non-recurring")
 
+def verify_setup_help():
+    root = start_home()
+    tap(right_icon(root, top=True))
+    root = wait_for("Settings", "Accent colour")
+    for _ in range(12):
+        if any("Widget and lock-screen setup" in label(n) for n in root.iter("node")):
+            tap_text(root, "Widget and lock-screen setup")
+            wait_for("Add home widget", "Notification settings", "Close")
+            shot("widget-setup-help")
+            (OUT/"widget-setup-help.txt").write_text("Setup guide visible in real Flutter UI. Launcher pin acceptance still requires user confirmation.\n")
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            return
+        w=max(bounds(n)[2] for n in root.iter("node"))
+        h=max(bounds(n)[3] for n in root.iter("node"))
+        adb("shell", "input", "swipe", str(w//2), str(int(h*.81)),
+            str(w//2), str(int(h*.24)), "450")
+        time.sleep(.55)
+        root=hierarchy()
+    raise RuntimeError("Widget setup guide not found")
+
 def enable_lock_card():
     # Only a disposable CI emulator is used; no personal data or permissions.
     adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
@@ -585,5 +605,6 @@ if __name__ == "__main__":
     if mode in ("lock", "all"):
         lock_preview()
     if mode == "verify":
+        verify_setup_help()
         launcher_widget_preview(verify=True)
         lock_preview(verify=True)

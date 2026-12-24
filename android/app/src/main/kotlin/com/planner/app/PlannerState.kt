@@ -38,9 +38,12 @@ object PlannerStorage {
 
     private fun journal(ctx: Context): JSONArray {
         val prefs = journalPrefs(ctx)
-        val primary = prefs.getString(JOURNAL_KEY, null)
-        val backup = prefs.getString(JOURNAL_BACKUP, null)
-        if (primary == null && backup == null) return JSONArray()
+        val records = prefs.all
+        val primary = records[JOURNAL_KEY] as? String
+        val backup = records[JOURNAL_BACKUP] as? String
+        // Absent records mean no actions. Wrong-typed records are corruption,
+        // not an empty queue; attempt the redundant copy before failing closed.
+        if (!records.containsKey(JOURNAL_KEY) && !records.containsKey(JOURNAL_BACKUP)) return JSONArray()
         fun parse(raw: String?): JSONArray? = try {
             raw?.let { JSONArray(it) }?.also { a ->
                 for (i in 0 until a.length()) require(a.getJSONObject(i).optString("id").isNotBlank())
@@ -49,8 +52,8 @@ object PlannerStorage {
         parse(primary)?.let { return it }
         val recovered = parse(backup) ?: error("Native journal unreadable")
         // Preserve the primary record for diagnostics/recovery before repair.
-        if (primary != null) {
-            check(prefs.edit().putString("quarantinedActions", primary).commit())
+        if (records.containsKey(JOURNAL_KEY)) {
+            check(prefs.edit().putString("quarantinedActions", primary ?: "<non-string record>").commit())
         }
         saveJournal(ctx, recovered)
         Log.w("Planner", "Recovered native journal from redundant record")
@@ -66,7 +69,13 @@ object PlannerStorage {
     }
 
     fun readSnapshot(ctx: Context): String? =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+        try {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+        } catch (_: ClassCastException) {
+            // Flutter's authoritative SQLite copy can republish this snapshot.
+            Log.w("Planner", "Invalid snapshot preference type")
+            null
+        }
 
     private fun validateSnapshot(state: JSONObject) {
         for (key in listOf("tasks", "categories")) {

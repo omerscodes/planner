@@ -454,6 +454,19 @@ class PlannerStore extends ChangeNotifier {
   /// the list's carry-over on they stay, with it off they move to Tasks.
   Future<void> _dailyReset() async {
     final now = _now();
+    // Most taps occur nowhere near a reset boundary. Avoid acquiring a
+    // write transaction on every tap when no category needs a reset.
+    var due = false;
+    for (final c in await _db.categories()) {
+      final hour = c.resetHour;
+      if (hour == null) continue;
+      final last = await _db.getMeta('lastReset_${c.id}');
+      if (last == null || _dayKey(now, hour).compareTo(last) > 0) {
+        due = true;
+        break;
+      }
+    }
+    if (!due) return;
     // One transaction: the "reset done" marker and the task changes it stands
     // for are saved together or not at all.
     final changed = <Task>[];

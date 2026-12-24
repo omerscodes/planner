@@ -333,6 +333,18 @@ class PlannerAndroidTest {
         assertEquals(2, next.get(java.util.Calendar.HOUR_OF_DAY))
     }
 
+    @Test fun wrongTypedPreferencesRecoverJournalAndRejectSnapshot() {
+        PlannerStorage.toggle(ctx, "t0")
+        assertTrue(journal.edit().putInt("actions", 123).commit())
+        assertEquals(1, actions().length())
+        assertTrue(task(PlannerStorage.load(ctx)).getBoolean("isDone"))
+        assertTrue(snapshot.edit().putInt(key, 456).commit())
+        assertNull(PlannerStorage.load(ctx))
+        assertEquals(1, actions().length())
+        publish(fixture())
+        assertTrue(task(PlannerStorage.load(ctx)).getBoolean("isDone"))
+    }
+
     @Test fun invalidSnapshotCannotReplaceLastKnownGoodState() {
         val good = fixture().put("nativeJournalVersion", 1)
         PlannerStorage.publish(ctx, good.toString())

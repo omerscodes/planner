@@ -44,6 +44,21 @@ jobs:
           flutter create --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/planner_app"
           python3 "$SRC/tool/bootstrap_android.py" "$SRC" "$RUNNER_TEMP/planner_app"
 
+      - name: Derive Gradle cache key
+        id: gradle-key
+        working-directory: ${{ runner.temp }}/planner_app
+        run: |
+          fingerprint=$( (flutter --version --machine; cat android/gradle/wrapper/gradle-wrapper.properties; cat android/settings.gradle*; cat android/app/build.gradle*) | sha256sum | cut -d' ' -f1)
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-planner-gradle-v1-${{ steps.gradle-key.outputs.fingerprint }}
+          restore-keys: ${{ runner.os }}-planner-gradle-v1-
+
       - name: Pub get
         working-directory: ${{ runner.temp }}/planner_app
         run: flutter pub get
@@ -58,7 +73,8 @@ jobs:
 
       - name: Build Android debug APK
         working-directory: ${{ runner.temp }}/planner_app
-        run: flutter build apk --debug
+        run: |
+          bash "$SRC/tool/android_build_retry.sh"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -164,8 +180,16 @@ jobs:
           REQUESTED_RUN: ${{ inputs.upgrade_baseline_run }}
         run: |
           run_id="$REQUESTED_RUN"
-          if [ -z "$run_id" ] && [[ "$PREVIOUS_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            run_id=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name=planner-debug-apk -f per_page=100 | jq -r --arg sha "$PREVIOUS_SHA" '[.artifacts[] | select(.expired == false and .workflow_run.head_sha == $sha)] | first | .workflow_run.id // empty')
+          if [ -z "$run_id" ]; then
+            # A failed intermediate CI run might not have produced an APK.
+            # Prefer the immediate previous build, then the latest earlier
+            # artifact from this same branch (never the current candidate).
+            artifacts=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name=planner-debug-apk -f per_page=100)
+            run_id=$(jq -r --arg sha "$PREVIOUS_SHA" --arg current "$GITHUB_SHA" --arg branch "$GITHUB_REF_NAME" '
+              [.artifacts[] | select(.expired == false and .workflow_run.head_sha != $current and .workflow_run.head_branch == $branch)]
+              | sort_by(.created_at) | reverse
+              | (map(select(.workflow_run.head_sha == $sha)) | first) // first
+              | .workflow_run.id // empty' <<<"$artifacts")
           fi
           if [[ "$run_id" =~ ^[0-9]+$ ]]; then
             echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
