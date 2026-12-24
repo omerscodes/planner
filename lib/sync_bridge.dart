@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:flutter/services.dart';
-import 'package:home_widget/home_widget.dart';
 
 import 'models.dart';
 
@@ -34,10 +33,11 @@ class Snapshot {
 
 /// Reads/writes the canonical snapshot in the shared store:
 ///  - iOS: UserDefaults(suiteName: group.com.planner.app)
-///  - Android: SharedPreferences ("HomeWidgetPreferences" file used by home_widget)
+///  - Android: SharedPreferences ("HomeWidgetPreferences" legacy file name retained for upgrades)
 class WidgetSyncBridge {
   static const key = 'planner_state_json';
   static const appGroup = 'group.com.planner.app';
+  static const _iosWidget = MethodChannel('com.planner.app/widget');
   static const _journal = MethodChannel('com.planner.app/journal');
 
   bool get usesNativeJournal => defaultTargetPlatform == TargetPlatform.android;
@@ -93,13 +93,8 @@ class WidgetSyncBridge {
     return true;
   }
 
-  Future<void> init() async {
-    try {
-      await HomeWidget.setAppGroupId(appGroup);
-    } catch (_) {
-      // Platform channel unavailable (tests/desktop): sync is simply skipped.
-    }
-  }
+  // Both native bridges use fixed, upgrade-compatible storage locations.
+  Future<void> init() async {}
 
   Future<void> write(String json) async {
     if (usesNativeJournal) {
@@ -108,12 +103,8 @@ class WidgetSyncBridge {
       return;
     }
     try {
-      final saved = await HomeWidget.saveWidgetData<String>(key, json);
-      if (saved == false) throw StateError('Widget snapshot was not saved');
-      await HomeWidget.updateWidget(
-        iOSName: 'PlannerWidget', // WidgetKit `kind`
-        androidName: 'PlannerWidgetProvider', // class in com.planner.app
-      );
+      final saved = await _iosWidget.invokeMethod<bool>('publish', {'json': json});
+      if (saved != true) throw StateError('Widget snapshot was not saved');
     } on MissingPluginException {
       // Desktop and tests have no native widget channel.
     }
@@ -124,7 +115,7 @@ class WidgetSyncBridge {
       return _journal.invokeMethod<String>('readSnapshot');
     }
     try {
-      return await HomeWidget.getWidgetData<String>(key);
+      return await _iosWidget.invokeMethod<String>('read');
     } catch (_) {
       return null;
     }

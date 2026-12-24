@@ -39,8 +39,14 @@ class PlannerStore extends ChangeNotifier {
   List<Category> categories = [];
   List<Task> _tasks = [];
   final Set<String> _pendingDeletes = {};
+  Map<String, List<Task>> _openByCategory = {};
+  List<Task> _completed = [];
+
+  List<Task> _visible(List<Task> source) => _pendingDeletes.isEmpty
+      ? List.of(source)
+      : source.where((t) => !_pendingDeletes.contains(t.id)).toList();
   List<Task> get tasks =>
-      _tasks.where((t) => !_pendingDeletes.contains(t.id)).toList();
+      _visible(_tasks);
   String? operationError;
   final Set<String> _nativeAcks = {};
   bool _syncPending = false;
@@ -91,8 +97,8 @@ class PlannerStore extends ChangeNotifier {
   bool ready = false;
 
   List<Task> openIn(String categoryId) =>
-      tasks.where((t) => t.categoryId == categoryId && !t.isDone).toList();
-  List<Task> get completed => tasks.where((t) => t.isDone).toList();
+      _visible(_openByCategory[categoryId] ?? const []);
+  List<Task> get completed => _visible(_completed);
 
   // ---------------------------------------------------------------- lifecycle
 
@@ -202,12 +208,16 @@ class PlannerStore extends ChangeNotifier {
     }
     _noteDbRecovery();
     await _healOrphans();
-    lockScreen = (await _db.getMeta('lockScreen') ?? '0') == '1';
-    hideTaskTitles = (await _db.getMeta('hideTaskTitles') ?? '0') == '1';
-    themeMode = await _db.getMeta('themeMode') ?? 'system';
-    accentId = await _db.getMeta('accent') ?? 'violet';
+    final preferences = await _db.getMetas([
+      'lockScreen', 'hideTaskTitles', 'themeMode', 'accent',
+      for (final k in _textDefaults.keys) 'text_$k',
+    ]);
+    lockScreen = (preferences['lockScreen'] ?? '0') == '1';
+    hideTaskTitles = (preferences['hideTaskTitles'] ?? '0') == '1';
+    themeMode = preferences['themeMode'] ?? 'system';
+    accentId = preferences['accent'] ?? 'violet';
     for (final k in _textDefaults.keys) {
-      _applyText(k, await _db.getMeta('text_$k') ?? _textDefaults[k]!);
+      _applyText(k, preferences['text_$k'] ?? _textDefaults[k]!);
     }
     await _reconcile();
     await _reconcileNativeActions();
@@ -248,6 +258,17 @@ class PlannerStore extends ChangeNotifier {
   Future<void> _reload() async {
     categories = await _db.categories();
     _tasks = await _db.tasks();
+    final open = <String, List<Task>>{};
+    final completed = <Task>[];
+    for (final task in _tasks) {
+      if (task.isDone) {
+        completed.add(task);
+      } else {
+        (open[task.categoryId] ??= []).add(task);
+      }
+    }
+    _openByCategory = open;
+    _completed = completed;
     currentPage = int.tryParse(await _db.getMeta('currentPage') ?? '') ?? 0;
   }
 
@@ -271,8 +292,10 @@ class PlannerStore extends ChangeNotifier {
   }
 
   Future<void> _publish({required bool backedUp}) async {
+    final markers = await _db.getMetas(
+        categories.map((c) => 'lastReset_${c.id}'));
     final resetDays = <String, String?>{
-      for (final c in categories) c.id: await _db.getMeta('lastReset_${c.id}'),
+      for (final c in categories) c.id: markers['lastReset_${c.id}'],
     };
     final json = WidgetSyncBridge.encode(
       updatedAt: _now(),
@@ -457,10 +480,11 @@ class PlannerStore extends ChangeNotifier {
     // Most taps occur nowhere near a reset boundary. Avoid acquiring a
     // write transaction on every tap when no category needs a reset.
     var due = false;
-    for (final c in await _db.categories()) {
-      final hour = c.resetHour;
-      if (hour == null) continue;
-      final last = await _db.getMeta('lastReset_${c.id}');
+    final resettable = (await _db.categories()).where((c) => c.resetHour != null);
+    final markers = await _db.getMetas(resettable.map((c) => 'lastReset_${c.id}'));
+    for (final c in resettable) {
+      final hour = c.resetHour!;
+      final last = markers['lastReset_${c.id}'];
       if (last == null || _dayKey(now, hour).compareTo(last) > 0) {
         due = true;
         break;
@@ -505,10 +529,11 @@ class PlannerStore extends ChangeNotifier {
     if (!ready) return;
     try {
       final now = _now();
-      for (final c in categories) {
-        final hour = c.resetHour;
-        if (hour == null) continue;
-        final last = await _db.getMeta('lastReset_${c.id}');
+      final resettable = categories.where((c) => c.resetHour != null);
+      final markers = await _db.getMetas(resettable.map((c) => 'lastReset_${c.id}'));
+      for (final c in resettable) {
+        final hour = c.resetHour!;
+        final last = markers['lastReset_${c.id}'];
         if (last == null || _dayKey(now, hour).compareTo(last) > 0) {
           await onResume();
           return;

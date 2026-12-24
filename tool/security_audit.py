@@ -48,6 +48,8 @@ def pub_inventory(lock_text):
             raise ValueError("Nonstandard Pub host: " + name)
         if not re.search(r'(?m)^      sha256: "?[a-f0-9]{64}"?$', body):
             raise ValueError("Missing locked package hash: " + name)
+        if name in {"home_widget", "path_provider_android", "jni", "jni_flutter"}:
+            raise ValueError("Redundant widget dependency: " + name)
         rows.append(dict(ecosystem="Pub", name=name, version=version.group(1)))
     if not rows:
         raise ValueError("No hosted Pub packages found")
@@ -64,6 +66,8 @@ def maven_inventory(path):
                 or not isinstance(row["version"], str) or not row["version"]
                 or any(ch in row["version"] for ch in "+[]()," )):
             raise ValueError("Invalid resolved Maven coordinate")
+        if row["name"].startswith(("androidx.work:", "androidx.glance:", "androidx.room:")):
+            raise ValueError("Redundant widget dependency: " + row["name"])
     return data
 
 

@@ -178,6 +178,30 @@ class PlannerAndroidTest {
         }
     }
 
+    @Test fun largePendingJournalReplaysInOrder() {
+        val original = fixture(count = 1000)
+        val pending = JSONArray()
+        repeat(500) { i ->
+            pending.put(JSONObject().put("id", "load-$i").put("kind", "done")
+                .put("taskId", "t${999 - i}").put("done", true))
+        }
+        pending.put(JSONObject().put("id", "undo").put("kind", "done")
+            .put("taskId", "t999").put("done", false))
+        pending.put(JSONObject().put("id", "missing").put("kind", "done")
+            .put("taskId", "deleted-task").put("done", true))
+        original.put("appliedNativeActions", JSONArray().put("load-1"))
+        publish(original)
+        journal.edit().putString("actions", pending.toString())
+            .putString("actionsBackup", pending.toString()).commit()
+        val state = PlannerStorage.load(ctx)
+        assertFalse(task(state, 499).getBoolean("isDone"))
+        assertTrue(task(state, 500).getBoolean("isDone"))
+        assertFalse(task(state, 998).getBoolean("isDone"))
+        assertFalse(task(state, 999).getBoolean("isDone"))
+        assertEquals(498, (0 until 1000).count { task(state, it).getBoolean("isDone") })
+        assertEquals(502, actions().length())
+    }
+
     @Test fun pagesClampAndWrapAndWidgetActuallyInflates() {
         for (receiver in listOf(PlannerWidgetProvider::class.java, PlannerActionReceiver::class.java,
                 ReminderReceiver::class.java, PlannerBootReceiver::class.java)) {

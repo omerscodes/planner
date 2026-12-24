@@ -26,7 +26,7 @@ planner/
 2. Native actions (AppIntent / BroadcastReceiver) edit only `isDone` and `currentPage` in the shared snapshot.
 3. On app resume, if the shared string differs from `lastWrittenJson`, the app merges those two fields into SQLite, then runs the daily reset and republishes.
 
-Storage locations: iOS `UserDefaults(suiteName: "group.com.planner.app")`; Android the `HomeWidgetPreferences` SharedPreferences file written by `home_widget` (native code must read that file name).
+Storage locations: iOS `UserDefaults(suiteName: "group.com.planner.app")`; Android the `HomeWidgetPreferences` SharedPreferences file retained from the original widget integration (native code reads and writes the same name for upgrades).
 
 ## iOS setup (iOS 17+)
 1. Runner target: Signing & Capabilities → App Groups → `group.com.planner.app`.

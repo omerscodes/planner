@@ -29,6 +29,8 @@ class PlannerDb {
   String? _filePath;
 
   Future<Database>? _opening;
+  int? _checkpointGeneration;
+  Future<void> _checkpointTail = Future.value();
 
   Future<Database> get _database {
     final open = _db;
@@ -138,18 +140,31 @@ class PlannerDb {
   Future<void> close() async {
     final opening = _opening;
     if (opening != null) await opening;
+    await _checkpointTail;
     final current = _db;
     _db = null;
+    _checkpointGeneration = null;
     await current?.close();
   }
 
   /// Save a consistent local checkpoint to one of two independently replaced slots.
-  Future<void> checkpoint() async {
+  Future<void> checkpoint() {
+    // One private writer; serialize overlapping requests and only advance the
+    // generation after a successful flushed, atomic replacement.
+    final run = _checkpointTail.then((_) => _writeCheckpoint());
+    _checkpointTail = run.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return run;
+  }
+
+  Future<void> _writeCheckpoint() async {
     final d = await _database;
     final file = _filePath;
     if (file == null || file == inMemoryDatabasePath) return;
-    final previous = await _readBackups(file);
-    final generation = previous.isEmpty ? 1 : previous.first.generation + 1;
+    if (_checkpointGeneration == null) {
+      final previous = await _readBackups(file);
+      _checkpointGeneration = previous.isEmpty ? 0 : previous.first.generation;
+    }
+    final generation = _checkpointGeneration! + 1;
     final data = await d.transaction((txn) async {
       return {
         'format': 1,
@@ -172,6 +187,7 @@ class PlannerDb {
       'sha256': sha256.convert(utf8.encode(payload)).toString(),
     }), flush: true);
     await temporary.rename(destination);
+    _checkpointGeneration = generation;
   }
 
   Future<List<_Backup>> _readBackups(String file) async {
@@ -278,6 +294,9 @@ class PlannerDb {
 
   Future<String?> getMeta(String key) async =>
       (await _ops).getMeta(key);
+
+  Future<Map<String, String?>> getMetas(Iterable<String> keys) async =>
+      (await _ops).getMetas(keys);
 
   Future<void> setMeta(String key, String value) async =>
       (await _ops).setMeta(key, value);
@@ -398,6 +417,22 @@ class PlannerTxn {
   Future<String?> getMeta(String key) async {
     final rows = await _e.query('meta', where: 'key = ?', whereArgs: [key]);
     return rows.isEmpty ? null : rows.first['value'] as String?;
+  }
+
+  Future<Map<String, String?>> getMetas(Iterable<String> keys) async {
+    final ids = keys.toSet().toList();
+    final result = <String, String?>{};
+    // Keep comfortably below SQLite's minimum bind-variable limit.
+    for (var start = 0; start < ids.length; start += 400) {
+      final chunk = ids.skip(start).take(400).toList();
+      final rows = await _e.query('meta',
+          where: 'key IN (${List.filled(chunk.length, '?').join(',')})',
+          whereArgs: chunk);
+      for (final row in rows) {
+        result[row['key'] as String] = row['value'] as String?;
+      }
+    }
+    return result;
   }
 
   Future<void> setMeta(String key, String value) async {

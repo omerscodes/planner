@@ -5,15 +5,7 @@
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
-    <!-- Planner uses local scheduled notifications and native RemoteViews.
-         Glance/WorkManager are transitive widget dependencies; no Planner
-         feature starts a foreground service. Keep WAKE_LOCK for scheduler
-         compatibility, but remove the unused foreground-service capability. -->
+    <!-- Native RemoteViews/AlarmManager need neither WorkManager nor a foreground service. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
-    <application android:usesCleartextTraffic="false">
-        <service android:name="androidx.work.impl.foreground.SystemForegroundService"
-            tools:node="remove" />
-        <receiver android:name="androidx.work.impl.diagnostics.DiagnosticsReceiver"
-            tools:node="remove" />
-    </application>
+    <application android:usesCleartextTraffic="false" />
 </manifest>

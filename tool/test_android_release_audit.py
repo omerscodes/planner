@@ -1,6 +1,6 @@
 import struct
 import unittest
-from android_release_audit import (elf_alignments, manifest_checks, dex_has_constructor, WORK_DATABASE_IMPL)
+from android_release_audit import (elf_alignments, manifest_checks, dex_removed_classes)
 
 MANIFEST = """<manifest xmlns:android="http://schemas.android.com/apk/res/android"
  package="com.planner.app" android:versionName="1.0.0" android:versionCode="5">
@@ -19,7 +19,7 @@ MANIFEST = """<manifest xmlns:android="http://schemas.android.com/apk/res/androi
  </application></manifest>"""
 
 
-def dex_fixture(*, constructor=True, public=True, no_args=True):
+def dex_fixture(*, descriptor="Landroidx/work/impl/WorkDatabase_Impl;"):
     """Minimal DEX section layout for the parser's constructor regression."""
     data = bytearray(512)
     data[:8] = b"dex\n035\0"
@@ -31,7 +31,7 @@ def dex_fixture(*, constructor=True, public=True, no_args=True):
         u32(offset, size)
         u32(offset + 4, start)
     cursor = 184
-    for index, value in enumerate((WORK_DATABASE_IMPL, "V", "<init>")):
+    for index, value in enumerate((descriptor, "V", "<init>")):
         encoded = value.encode()
         u32(112 + 4 * index, cursor)
         entry = bytes([len(encoded)]) + encoded + b"\0"
@@ -39,26 +39,21 @@ def dex_fixture(*, constructor=True, public=True, no_args=True):
         cursor += len(entry)
     u32(124, 0)
     u32(128, 1)
-    struct.pack_into("<III", data, 132, 1, 1, 0 if no_args else 300)
+    struct.pack_into("<III", data, 132, 1, 1, 0)
     struct.pack_into("<HHI", data, 144, 0, 0, 2)
     u32(152, 0)      # class_idx
     u32(156, 1)      # public class
     u32(176, 280)    # class_data_off
     # 0 static/instance fields, one direct method if present, no virtual methods.
-    data[280:284] = bytes([0, 0, int(constructor), 0])
-    if constructor:
-        # method_idx_diff=0, access flags (ULEB128) public+constructor,
-        # code_off=320 (ULEB128). We test definitions, not instructions.
-        data[284:290] = bytes([0, 0x81 if public else 0x80, 0x80, 0x04, 0xc0, 0x02])
+    data[280:284] = bytes([0, 0, 1, 0])
+    data[284:290] = bytes([0, 0x81, 0x80, 0x04, 0xc0, 0x02])
     return data
 
 
 class ReleaseAuditTest(unittest.TestCase):
-    def test_reflective_database_constructor_gate(self):
-        self.assertTrue(dex_has_constructor(dex_fixture(), WORK_DATABASE_IMPL))
-        self.assertFalse(dex_has_constructor(dex_fixture(constructor=False), WORK_DATABASE_IMPL))
-        self.assertFalse(dex_has_constructor(dex_fixture(public=False), WORK_DATABASE_IMPL))
-        self.assertFalse(dex_has_constructor(dex_fixture(no_args=False), WORK_DATABASE_IMPL))
+    def test_removed_widget_library_gate(self):
+        self.assertEqual(dex_removed_classes(dex_fixture()), ["Landroidx/work/impl/WorkDatabase_Impl;"])
+        self.assertEqual(dex_removed_classes(dex_fixture(descriptor="Lcom/planner/app/MainActivity;")), [])
 
     def test_valid_manifest(self):
         self.assertEqual(manifest_checks(MANIFEST, "1.0.0", 5)["targetSdk"], 36)
@@ -71,12 +66,18 @@ class ReleaseAuditTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "receiver"):
             manifest_checks(MANIFEST.replace('PlannerActionReceiver" android:exported="false"', 'PlannerActionReceiver" android:exported="true"'), "1.0.0", 5)
 
-    def test_system_protected_library_service(self):
-        service = '<service android:name="androidx.work.impl.background.systemjob.SystemJobService" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE"/>'
+    def test_system_protected_library_receiver(self):
+        service = '<receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" android:exported="true" android:permission="android.permission.DUMP"/>'
         xml = MANIFEST.replace("</application>", service + "</application>")
         manifest_checks(xml, "1.0.0", 5)
         with self.assertRaisesRegex(ValueError, "Unexpected exported"):
-            manifest_checks(xml.replace("BIND_JOB_SERVICE", "INTERNET"), "1.0.0", 5)
+            manifest_checks(xml.replace("DUMP", "INTERNET"), "1.0.0", 5)
+
+    def test_removed_library_component_gate(self):
+        with self.assertRaisesRegex(ValueError, "Unused library component"):
+            manifest_checks(MANIFEST.replace("</application>", '<service android:name="androidx.work.Worker" android:exported="false"/></application>'), "1.0.0", 5)
+        with self.assertRaisesRegex(ValueError, "Unexpected permissions"):
+            manifest_checks(MANIFEST.replace("<application", '<uses-permission android:name="android.permission.WAKE_LOCK"/><application'), "1.0.0", 5)
 
     def test_foreground_permission_gate(self):
         with self.assertRaisesRegex(ValueError, "Unexpected permissions"):

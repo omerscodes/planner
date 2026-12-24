@@ -9,6 +9,6 @@ This is a preparation worksheet, not an approved Play submission. Validate it ag
 - Ads: **No** in the current release.
 - App access: no sign-in required; notification permission and opting into the widget/card are optional.
 - Privacy policy: draft in `PRIVACY_POLICY.md`; also available offline from Settings > Privacy policy. Add the legal developer/support contact, publish a public URL, and enter that URL in Play Console.
-- Notification permission: used for local reminders and optional lock-screen task display. Boot completed: reschedule local reminders and restore the card. The AndroidX widget/scheduling dependency includes the normal WAKE_LOCK permission. No exact-alarm, foreground-service, overlay, accessibility, advertising-ID or network permissions expected.
+- Notification permission: used for local reminders and optional lock-screen task display. Boot completed: reschedule local reminders and restore the card. No WAKE_LOCK permission is required by the native scheduling implementation. No exact-alarm, foreground-service, overlay, accessibility, advertising-ID or network permissions expected.
 - Complete the target audience and content rating questionnaires using the actual app, not assumptions in this worksheet.
 - Revisit every declaration before adding accounts, sync, ads, diagnostics uploads or third-party SDKs.

@@ -73,12 +73,13 @@ class HomePage extends StatelessWidget {
                     ),
                   ),
                 Expanded(
-                  child: ListView(
+                  child: ListView.builder(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-                    children: [
-                      for (final c in store.categories)
-                        CategoryCard(category: c, store: store),
-                    ],
+                    itemCount: store.categories.length,
+                    itemBuilder: (context, index) {
+                      final c = store.categories[index];
+                      return CategoryCard(category: c, store: store);
+                    },
                   ),
                 ),
               ],

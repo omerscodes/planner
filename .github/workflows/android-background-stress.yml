@@ -6,6 +6,9 @@ on:
       - '.github/workflows/android-background-stress.yml'
       - 'qa/android/**'
       - 'qa/dart/**'
+      - 'lib/**'
+      - 'android/**'
+      - 'pubspec.*'
   workflow_dispatch:
     inputs:
       reuse_build_run:

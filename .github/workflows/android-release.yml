@@ -29,6 +29,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
@@ -66,6 +67,17 @@ jobs:
           sudo apt-get update && sudo apt-get install -y libsqlite3-dev
           flutter analyze --no-fatal-infos
           flutter test
+      - name: Compare durable-checkpoint throughput on this runner
+        working-directory: ${{ runner.temp }}/planner-release
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/qa-release"
+          cp lib/db.dart "$RUNNER_TEMP/optimized-db.dart"
+          trap 'cp "$RUNNER_TEMP/optimized-db.dart" lib/db.dart' EXIT
+          git -C "$GITHUB_WORKSPACE" show 01a5c567d5522132fa3ee40ff6a514892346cd20:lib/db.dart > lib/db.dart
+          flutter test test/performance_test.dart --reporter expanded | tee "$RUNNER_TEMP/qa-release/checkpoint-baseline.txt"
+          cp "$RUNNER_TEMP/optimized-db.dart" lib/db.dart
+          flutter test test/performance_test.dart --reporter expanded | tee "$RUNNER_TEMP/qa-release/checkpoint-optimized.txt"
       - name: Build and validate test-signed Android App Bundle
         run: bash tool/android_release.sh qa "$RUNNER_TEMP/planner-release" "$RUNNER_TEMP/qa-release"
       - name: Inventory resolved Android release runtime dependencies

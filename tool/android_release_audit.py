@@ -14,7 +14,6 @@ PACKAGE = "com.planner.app"
 PERMISSIONS = {
     "android.permission.POST_NOTIFICATIONS",
     "android.permission.RECEIVE_BOOT_COMPLETED",
-    "android.permission.WAKE_LOCK",  # WorkManager/Glance scheduling dependency
     PACKAGE + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
 }
 
@@ -69,8 +68,6 @@ def manifest_checks(xml, version, code):
     # AndroidX library components are exported only with system/signature
     # permissions. Validate both exact component and required permission.
     protected = {
-        "androidx.glance.appwidget.GlanceRemoteViewsService": "android.permission.BIND_REMOTEVIEWS",
-        "androidx.work.impl.background.systemjob.SystemJobService": "android.permission.BIND_JOB_SERVICE",
         "androidx.profileinstaller.ProfileInstallReceiver": "android.permission.DUMP",
     }
     # No unforeseen exported service, provider, activity or receiver.
@@ -88,8 +85,7 @@ def manifest_checks(xml, version, code):
                 public = component.tag == "activity" and name == PACKAGE + ".MainActivity"
                 guarded = name in protected and attr(component, "permission") == protected[name]
                 require(public or guarded, f"Unexpected exported component or permission: {name}")
-            require(name not in ("androidx.work.impl.foreground.SystemForegroundService",
-                                 "androidx.work.impl.diagnostics.DiagnosticsReceiver"),
+            require(not name.startswith(("androidx.work.", "androidx.glance.", "androidx.room.")),
                     f"Unused library component was not removed: {name}")
     return {"package": PACKAGE, "versionName": version, "versionCode": code,
             "minSdk": minimum, "targetSdk": target, "permissions": sorted(permissions),
@@ -127,78 +123,40 @@ def bundle_checks(path):
             libraries[abi] = {n.rsplit("/", 1)[1]: elf_alignments(bundle.read(n), machine) for n in names}
         arm32 = {n.rsplit("/", 1)[1] for n in bundle.namelist()
                  if n.startswith("base/lib/armeabi-v7a/") and n.endswith(".so")}
-        require(arm32 <= set(libraries["arm64-v8a"]), "ARM 32-bit libraries without 64-bit counterpart")
+        require(arm32 == {"libapp.so", "libflutter.so"}, "Unexpected or missing ARM 32-bit libraries")
+        require(all(set(libraries[abi]) == {"libapp.so", "libflutter.so"}
+                    for abi in ("arm64-v8a", "x86_64")), "Unexpected native library")
         libraries["armeabi-v7a"] = sorted(arm32)
     return libraries
 
 
 
-WORK_DATABASE_IMPL = "Landroidx/work/impl/WorkDatabase_Impl;"
+REMOVED_DEX_PREFIXES = ("Landroidx/work/", "Landroidx/glance/", "Landroidx/room/",
+                        "Les/antonborri/home_widget/", "Lio/flutter/plugins/pathprovider/")
 
 
-def dex_has_constructor(data, descriptor):
-    """Check the *defined* public zero-argument constructor in compiled DEX.
-
-    A class-name or method reference alone is not sufficient: R8 full mode
-    previously left WorkDatabase_Impl in the APK while deleting its constructor.
-    """
+def dex_removed_classes(data):
+    """Use defined classes, not references; Maven inventory separately catches obfuscated code."""
     require(data[:4] == b"dex\n" and len(data) >= 112, "Invalid DEX header")
-
-    def u32(offset):
-        return struct.unpack_from("<I", data, offset)[0]
-
-    def uleb(offset):
-        value = 0
-        for shift in range(0, 35, 7):
-            byte = data[offset]
-            offset += 1
-            value |= (byte & 127) << shift
-            if byte < 128:
-                return value, offset
-        raise ValueError("Invalid DEX ULEB128")
-
-    string_off, type_off, proto_off, method_off = (u32(n) for n in (60, 68, 76, 92))
-    class_count, class_off = u32(96), u32(100)
-
-    def string(index):
-        _, pos = uleb(u32(string_off + 4 * index))
-        return data[pos:data.index(b"\0", pos)].decode("utf-8", errors="replace")
-
-    def type_name(index):
-        return string(u32(type_off + 4 * index))
-
+    u32 = lambda offset: struct.unpack_from("<I", data, offset)[0]
+    string_off, type_off, class_count, class_off = (u32(n) for n in (60, 68, 96, 100))
+    found = []
     for i in range(class_count):
-        definition = class_off + 32 * i
-        class_index = u32(definition)
-        if type_name(class_index) != descriptor:
-            continue
-        pointer = u32(definition + 24)  # class_data_off
-        if not pointer or not (u32(definition + 4) & 1):
-            return False
-        counts = []
-        for _ in range(4):
-            value, pointer = uleb(pointer)
-            counts.append(value)
-        # Skip static and instance field definitions.
-        for _ in range(counts[0] + counts[1]):
-            _, pointer = uleb(pointer)
-            _, pointer = uleb(pointer)
-        method_index = 0
-        for _ in range(counts[2]):  # direct methods include constructors
-            delta, pointer = uleb(pointer)
-            flags, pointer = uleb(pointer)
-            code, pointer = uleb(pointer)
-            method_index += delta
-            owner, proto, name = struct.unpack_from("<HHI", data, method_off + 8 * method_index)
-            if owner != class_index or string(name) != "<init>":
-                continue
-            proto_base = proto_off + 12 * proto
-            if (flags & 1 and flags & 0x10000 and code
-                    and u32(proto_base + 8) == 0
-                    and type_name(u32(proto_base + 4)) == "V"):
-                return True
-        return False
-    return False
+        type_index = u32(class_off + 32 * i)
+        string_index = u32(type_off + 4 * type_index)
+        cursor = u32(string_off + 4 * string_index)
+        # DEX string_data starts with the ULEB128 UTF-16 length.
+        for _ in range(5):
+            byte = data[cursor]
+            cursor += 1
+            if byte < 128:
+                break
+        else:
+            raise ValueError("Invalid DEX string")
+        name = data[cursor:data.index(b"\0", cursor)].decode("utf-8", errors="replace")
+        if name.startswith(REMOVED_DEX_PREFIXES):
+            found.append(name)
+    return found
 
 
 def release_startup_checks(path):
@@ -206,9 +164,10 @@ def release_startup_checks(path):
         dex_files = [n for n in bundle.namelist()
                      if re.fullmatch(r"base/dex/classes[0-9]*\.dex", n)]
         require(dex_files, "Bundle contains no DEX")
-        require(any(dex_has_constructor(bundle.read(n), WORK_DATABASE_IMPL) for n in dex_files),
-                "R8 removed WorkDatabase_Impl public no-argument constructor")
-    return {"workDatabaseReflectionConstructor": "present"}
+        found = [name for n in dex_files for name in dex_removed_classes(bundle.read(n))]
+        require(not found, f"Removed widget libraries in DEX: {found}")
+    return {"redundantWidgetClasses": "absent"}
+
 
 def main():
     parser = argparse.ArgumentParser()

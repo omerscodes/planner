@@ -74,6 +74,12 @@ if [[ "$mode" == qa ]]; then
   "$buildtools/apksigner" verify --print-certs "$temp/universal.apk" > "$out/apksigner.txt"
   "$buildtools/zipalign" -c -P 16 -v 4 "$temp/universal.apk" > "$out/zipalign.txt"
   cp "$temp/universal.apk" "$out/$filename.apk"
+  # Measure split delivery too; the universal APK includes all architectures.
+  java -jar "$bundletool" build-apks --bundle="$aab" --output="$temp/split.apks" \
+    --ks="$PLANNER_SIGNING_KEYSTORE" --ks-key-alias="$PLANNER_SIGNING_KEY_ALIAS" \
+    --ks-pass="file:$temp/password" --key-pass="file:$temp/password"
+  python3 "$root/tool/android_size_report.py" "$aab" "$out/$filename.apk" \
+    "$temp/split.apks" "$bundletool" "$out/size-report.json"
 fi
 cp "$aab" "$out/$filename.aab"
 cp pubspec.lock "$out/pubspec.lock"

@@ -22,7 +22,7 @@ data class WidgetRow(
     val categoryId: String? = null,
 )
 
-/** Reads/writes planner_state_json in the file used by the Flutter home_widget plugin. */
+/** Reads/writes planner_state_json in the original private preferences file (upgrade-compatible). */
 object PlannerStorage {
     private const val PREFS = "HomeWidgetPreferences"
     private const val KEY = "planner_state_json"
@@ -168,17 +168,11 @@ object PlannerStorage {
     private fun action(kind: String) =
         JSONObject().put("id", UUID.randomUUID().toString()).put("kind", kind)
 
-    private fun apply(state: JSONObject, a: JSONObject) {
+    private fun apply(state: JSONObject, a: JSONObject, tasksById: Map<String, JSONObject>) {
         val tasks = state.optJSONArray("tasks") ?: JSONArray()
         when (a.optString("kind")) {
             "done" -> {
-                for (i in 0 until tasks.length()) {
-                    val t = tasks.getJSONObject(i)
-                    if (t.optString("id") == a.optString("taskId")) {
-                        t.put("isDone", a.getBoolean("done"))
-                        break
-                    }
-                }
+                tasksById[a.optString("taskId")]?.put("isDone", a.getBoolean("done"))
             }
             "page" -> state.put("currentPage", a.getInt("page"))
             "reset" -> {
@@ -224,11 +218,19 @@ object PlannerStorage {
                 state.put("hideTaskTitles", true)
             }
             val actions = journal(ctx)
+            val tasks = state.getJSONArray("tasks")
+            // Task IDs are validated unique; reset/page operations do not change IDs.
+            // Build once only when a journal actually needs replay.
+            val tasksById = if (actions.length() == 0) emptyMap() else
+                (0 until tasks.length()).associate { i ->
+                    val task = tasks.getJSONObject(i)
+                    task.getString("id") to task
+                }
             val applied = state.optJSONArray("appliedNativeActions") ?: JSONArray()
             val accepted = (0 until applied.length()).map { applied.getString(it) }.toHashSet()
             for (i in 0 until actions.length()) {
                 val a = actions.getJSONObject(i)
-                if (a.optString("id") !in accepted) apply(state, a)
+                if (a.optString("id") !in accepted) apply(state, a, tasksById)
             }
             val cats = state.optJSONArray("categories") ?: JSONArray()
             var added = false
@@ -242,7 +244,7 @@ object PlannerStorage {
                     val a = action("reset").put("categoryId", c.getString("id"))
                         .put("hour", hour).put("day", day)
                     actions.put(a)
-                    apply(state, a)
+                    apply(state, a, tasksById)
                     added = true
                 }
             }
