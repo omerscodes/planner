@@ -27,6 +27,7 @@
 - [x] Native task actions, widget synchronization, lock-screen privacy controls, reminders, restart/time-zone handling and local database recovery.
 - [x] Compatibility and in-place update regression workflows.
 - [x] Expanded emulator compatibility: API 26–36, including a separate 16 KB API 35 profile; all 12 profiles passed (see evidence below).
+- [x] Advanced concurrent synchronization, reminder churn, reboot, Doze and on-disk data integrity stress: API 30, 35 (16 KB), 36 passed (see evidence below).
 - [x] Release signing and separate disposable QA build pipeline.
 - [x] Explicit release permission, exported-component, API and ABI/16 KB audit gates.
 - [x] Release-mode emulator runtime checks.
@@ -88,3 +89,20 @@ The recheck used the exact same audited APK as API 36, not a debug build or a mo
 Total: **12/12 profiles passed, 228/228 native test executions passed (19 distinct tests repeated across the matrix), 12/12 release-mode task-completion and force-stop persistence checks passed, and 12/12 debug startup/restart smoke tests passed.** Each artifact contains the device configuration, APK hashes, UI hierarchy, screenshots, logs and check summaries. Physical ARM phones, OEM-specific lock-screen behavior, battery optimization, and Play-distributed installation remain unverified. Do not upload the disposable QA APK or AAB.
 
 For future releases, run **Android expanded compatibility** manually (once the workflow is on the default branch) with the completed CI and QA release-readiness run IDs for that release. Its provenance check intentionally rejects stale APKs if application/build/dependency files differ. Keep both source artifacts until the expanded run is complete.
+
+
+## Advanced background and synchronization stress — 24 Dec 2026
+
+[Verified stress run 51645344820](https://github.com/omerscodes/planner/actions/runs/51645344820) passed all three device profiles using the same QA debug APK/test APK, re-signed with one disposable key. [The source build and Dart/SQLite stress evidence](https://github.com/omerscodes/planner/actions/runs/51643334962/artifacts/17792165484) passed a separate on-disk SQLite test (500 generated tasks, 600 simulated native journal actions, 24 queued app writes, interrupted acknowledgment and three real database reopens). Runtime QA code is copied only into the generated debug/test source sets; the shell-only QA receiver requires the system DUMP permission and is absent from the production release project.
+
+| API | Page bytes | Native stress tests | Actual reboot recovery | Actual Doze/battery saver reminder | Background click/SQLite sync | Evidence |
+|---:|---:|---:|---|---|---|---|
+| 30 | 4096 | 4/4 | Pass | Pass (delivered after idle) | 60/60, 3/3 SQLite cycles | [Evidence](https://github.com/omerscodes/planner/actions/runs/51645344820/artifacts/17791858016) |
+| 35 | 16384 | 4/4 | Pass | Pass (delivered after idle) | 60/60, 3/3 SQLite cycles | [Evidence](https://github.com/omerscodes/planner/actions/runs/51645344820/artifacts/17791599574) |
+| 36 | 4096 | 4/4 | Pass | Pass (delivered after idle) | 60/60, 3/3 SQLite cycles | [Evidence](https://github.com/omerscodes/planner/actions/runs/51645344820/artifacts/17792618192) |
+
+Totals: **12/12 native stress executions**, **1,482 concurrent native task toggles**, **1,000-task pagination dataset per profile**, **144 reminder records exercised**, **180 real widget/card PendingIntent clicks delivered through the production action receiver**, **3 kernel reboots with alarm/card/journal restoration**, **3 deep-Doze + battery-saver runs with one-shot alarm delivery**, and **9/9 real SQLite integrity/state checks** (11 seeded task IDs kept; exact expected completion states checked after each cycle). Older test attempts exposed mismatched debug APK signatures, apksigner output formatting, an initial-boot token rotation during the reminder stress case, and a host-side read of missing preference XML. The corrected standalone workflow checks certificate/hash provenance, settles initial boot before the deterministic concurrent test, separately tests actual reboot, and fails closed on unreadable data. No production application logic or appearance was changed.
+
+**Timing limitation:** all three alarms were deferred during forced deep Doze and delivered and consumed after exit. Planner uses inexact alarms intentionally; these results are evidence of recovery and no lost reminder, not an exact-time delivery guarantee. Emulator-only QA does not verify physical ARM devices, a secure PIN/biometric lock screen, launcher widget placement/host behavior or vendor battery restrictions. Physical-device QA and Play-delivered installation remain mandatory before publication.
+
+Repeat the workflow with a fresh build for app or QA-fixture changes, or use its optional completed stress-build run ID only when the provenance gate accepts identical source files. Never upload the debug/stress APKs to Play.
