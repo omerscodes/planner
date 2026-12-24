@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import re
 import struct
 import xml.etree.ElementTree as ET
 import zipfile
@@ -102,6 +103,84 @@ def bundle_checks(path):
     return libraries
 
 
+
+WORK_DATABASE_IMPL = "Landroidx/work/impl/WorkDatabase_Impl;"
+
+
+def dex_has_constructor(data, descriptor):
+    """Check the *defined* public zero-argument constructor in compiled DEX.
+
+    A class-name or method reference alone is not sufficient: R8 full mode
+    previously left WorkDatabase_Impl in the APK while deleting its constructor.
+    """
+    require(data[:4] == b"dex\n" and len(data) >= 112, "Invalid DEX header")
+
+    def u32(offset):
+        return struct.unpack_from("<I", data, offset)[0]
+
+    def uleb(offset):
+        value = 0
+        for shift in range(0, 35, 7):
+            byte = data[offset]
+            offset += 1
+            value |= (byte & 127) << shift
+            if byte < 128:
+                return value, offset
+        raise ValueError("Invalid DEX ULEB128")
+
+    string_off, type_off, proto_off, method_off = (u32(n) for n in (60, 68, 76, 92))
+    class_count, class_off = u32(96), u32(100)
+
+    def string(index):
+        _, pos = uleb(u32(string_off + 4 * index))
+        return data[pos:data.index(b"\0", pos)].decode("utf-8", errors="replace")
+
+    def type_name(index):
+        return string(u32(type_off + 4 * index))
+
+    for i in range(class_count):
+        definition = class_off + 32 * i
+        class_index = u32(definition)
+        if type_name(class_index) != descriptor:
+            continue
+        pointer = u32(definition + 24)  # class_data_off
+        if not pointer or not (u32(definition + 4) & 1):
+            return False
+        counts = []
+        for _ in range(4):
+            value, pointer = uleb(pointer)
+            counts.append(value)
+        # Skip static and instance field definitions.
+        for _ in range(counts[0] + counts[1]):
+            _, pointer = uleb(pointer)
+            _, pointer = uleb(pointer)
+        method_index = 0
+        for _ in range(counts[2]):  # direct methods include constructors
+            delta, pointer = uleb(pointer)
+            flags, pointer = uleb(pointer)
+            code, pointer = uleb(pointer)
+            method_index += delta
+            owner, proto, name = struct.unpack_from("<HHI", data, method_off + 8 * method_index)
+            if owner != class_index or string(name) != "<init>":
+                continue
+            proto_base = proto_off + 12 * proto
+            if (flags & 1 and flags & 0x10000 and code
+                    and u32(proto_base + 8) == 0
+                    and type_name(u32(proto_base + 4)) == "V"):
+                return True
+        return False
+    return False
+
+
+def release_startup_checks(path):
+    with zipfile.ZipFile(path) as bundle:
+        dex_files = [n for n in bundle.namelist()
+                     if re.fullmatch(r"base/dex/classes[0-9]*\.dex", n)]
+        require(dex_files, "Bundle contains no DEX")
+        require(any(dex_has_constructor(bundle.read(n), WORK_DATABASE_IMPL) for n in dex_files),
+                "R8 removed WorkDatabase_Impl public no-argument constructor")
+    return {"workDatabaseReflectionConstructor": "present"}
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("bundle", type=pathlib.Path)
@@ -114,6 +193,7 @@ def main():
     report = manifest_checks(args.manifest.read_text(), args.version, args.code)
     require("PAGE_ALIGNMENT_16K" in args.config.read_text(), "Bundle does not request 16 KB ZIP alignment")
     report["nativeLibraries"] = bundle_checks(args.bundle)
+    report["startup"] = release_startup_checks(args.bundle)
     report["bundleSha256"] = hashlib.sha256(args.bundle.read_bytes()).hexdigest()
     report["bundleBytes"] = args.bundle.stat().st_size
     report["status"] = "passed"

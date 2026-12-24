@@ -42,6 +42,10 @@ for pattern in ("kotlin/**/MainActivity.kt", "java/**/MainActivity.*"):
         f.unlink()  # template activity lives in another package
 copy_dir(src / "android/app/src/main/kotlin", main / "kotlin")
 copy_dir(src / "android/app/src/main/res", main / "res")
+# Flutter generates Gradle files afresh, so copy and attach our small
+# release-only R8 rule file rather than relying on a developer's local project.
+shutil.copy(src / "android/app/planner-proguard-rules.pro",
+            app / "android/app/planner-proguard-rules.pro")
 release = src / "android/app/src/release"
 if release.is_dir():
     copy_dir(release, app / "android/app/src/release")
@@ -156,6 +160,14 @@ tasks.matching { it.name in ["validateSigningRelease", "packageRelease",
     if count != 1:
         sys.exit("Expected Flutter template debug signing assignment not found; inspect Gradle")
     text += "\n" + guard
+if "planner-proguard-rules.pro" not in text:
+    rule = ('proguardFiles("planner-proguard-rules.pro")' if gradle.suffix == ".kts"
+            else "proguardFiles 'planner-proguard-rules.pro'")
+    text, count = re.subn(r"(?m)^(\s*release\s*\{)",
+                          lambda m: m.group(0) + "\n            " + rule,
+                          text, count=1)
+    if count != 1:
+        sys.exit("Release buildType not found; cannot attach Planner R8 rules")
 gradle.write_text(text)
 
 # 4) Manifest --------------------------------------------------------------

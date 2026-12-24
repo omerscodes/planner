@@ -8,6 +8,7 @@
 - The release manifest removes network, network-state, advertising ID and unused foreground-service permissions. Normal WAKE_LOCK remains for the widget dependency, and AndroidX exported services are accepted only with their exact system/signature permission. Unexpected permissions or exported components fail the audit. No cloud backup/transfer; local recovery only.
 - QA automatically builds a release-mode AAB, checks its signer and bundle structure, verifies native 64-bit ELF alignment and 16 KB bundle packaging, and builds a bundle-derived universal APK. Tests run on genuine 4 KB and 16 KB emulator images and check completion persistence. These are gates, not an assertion that a particular run has passed.
 - The QA signing key is disposable and never retained. Never upload the QA bundle to Play. A freshly generated QA build cannot upgrade a previous QA build signed with a different key without uninstalling (which deletes its local data).
+- Release startup regression gate verifies the public no-argument constructor of AndroidX WorkDatabase_Impl survives R8. The runtime suite uses only the installed, signed APK and preserves crash logs, screenshots and UI hierarchy evidence.
 - Direct release builds require explicit signing credentials; the Flutter debug signing fallback is removed.
 
 ## Owner-only preparation (no credentials in chat or repository)

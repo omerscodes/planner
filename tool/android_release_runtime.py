@@ -96,6 +96,9 @@ class ReleaseRuntime:
             try:
                 root = self.hierarchy()
                 observed = [label(n) for n in app_nodes(root) if label(n)]
+                crash = adb("logcat", "-b", "crash", "-d", "-t", "120", check=False).stdout.decode(errors="replace")
+                if re.search(r"Process: " + re.escape(PACKAGE) + r", PID:", crash):
+                    raise RuntimeError("Planner reported a fatal Android startup/runtime crash")
                 if any("Planner could not start" in s for s in observed):
                     raise RuntimeError(f"Planner reported a startup error: {observed}")
                 if all(any(s in actual for actual in observed) for s in labels):
@@ -151,6 +154,7 @@ class ReleaseRuntime:
         adb("shell", "wm", "dismiss-keyguard", check=False)
         adb("shell", "settings", "put", "system", "screen_off_timeout", "600000")
         adb("logcat", "-c", check=False)
+        adb("logcat", "-b", "crash", "-c", check=False)
         root = self.launch("cold-home")
         root = self.wait_for("Completed Tasks (0)", TASK)
         self.shot("cold-home")
@@ -180,6 +184,7 @@ class ReleaseRuntime:
         # a screenshot and crash logs even when the first UI stage fails.
         for name, args in (
             ("logcat.txt", ("logcat", "-d", "-v", "threadtime")),
+            ("crash.txt", ("logcat", "-b", "crash", "-d", "-v", "threadtime")),
             ("activity.txt", ("shell", "dumpsys", "activity", "activities")),
             ("window.txt", ("shell", "dumpsys", "window")),
             ("package.txt", ("shell", "dumpsys", "package", PACKAGE)),
