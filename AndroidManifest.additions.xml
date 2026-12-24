@@ -4,7 +4,7 @@
 
 <!-- Keep app-private local backups only. Match bootstrap_android.py: android:allowBackup="false" android:fullBackupContent="@xml/planner_backup_rules" android:dataExtractionRules="@xml/planner_data_extraction_rules" on <application>. -->
 <!-- 2) Inside <application>; set android:label="Planner"; the activity must be android:name=".MainActivity" -->
-<receiver android:name=".PlannerWidgetProvider" android:exported="true">
+<receiver android:name=".PlannerWidgetProvider" android:exported="false">
     <intent-filter>
         <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
     </intent-filter>

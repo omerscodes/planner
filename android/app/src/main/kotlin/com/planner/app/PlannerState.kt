@@ -36,6 +36,12 @@ object PlannerStorage {
     private fun journalPrefs(ctx: Context) =
         ctx.getSharedPreferences(JOURNAL_PREFS, Context.MODE_PRIVATE)
 
+    private fun validId(value: Any?): Boolean = value is String && value.isNotBlank()
+
+    private fun validDay(value: Any?): Boolean =
+        value is String && Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}").matches(value) &&
+            try { java.time.LocalDate.parse(value); true } catch (_: Exception) { false }
+
     private fun journal(ctx: Context): JSONArray {
         val prefs = journalPrefs(ctx)
         val records = prefs.all
@@ -46,7 +52,20 @@ object PlannerStorage {
         if (!records.containsKey(JOURNAL_KEY) && !records.containsKey(JOURNAL_BACKUP)) return JSONArray()
         fun parse(raw: String?): JSONArray? = try {
             raw?.let { JSONArray(it) }?.also { a ->
-                for (i in 0 until a.length()) require(a.getJSONObject(i).optString("id").isNotBlank())
+                val ids = HashSet<String>()
+                for (i in 0 until a.length()) {
+                    val entry = a.getJSONObject(i)
+                    val id = entry.opt("id")
+                    require(id is String && id.isNotBlank() && ids.add(id))
+                    when (entry.opt("kind")) {
+                        "done" -> require(validId(entry.opt("taskId")) && entry.opt("done") is Boolean)
+                        "page" -> require((entry.opt("page") as? Int)?.let { it >= 0 } == true)
+                        "reset" -> require(validId(entry.opt("categoryId")) &&
+                            (entry.opt("hour") as? Int)?.let { it in 0..23 } == true &&
+                            validDay(entry.opt("day")))
+                        else -> error("Unknown native operation")
+                    }
+                }
             }
         } catch (_: Exception) { null }
         parse(primary)?.let { return it }
@@ -78,12 +97,30 @@ object PlannerStorage {
         }
 
     private fun validateSnapshot(state: JSONObject) {
-        for (key in listOf("tasks", "categories")) {
+        val categoryIds = HashSet<String>()
+        for (key in listOf("categories", "tasks")) {
             val rows = state.getJSONArray(key)
-            val ids = HashSet<String>()
+            val ids = if (key == "categories") categoryIds else HashSet<String>()
             for (i in 0 until rows.length()) {
-                val id = rows.getJSONObject(i).getString("id")
-                require(id.isNotBlank() && ids.add(id)) { "Invalid snapshot IDs" }
+                val row = rows.getJSONObject(i)
+                val id = row.opt("id")
+                require(id is String && id.isNotBlank() && ids.add(id)) { "Invalid snapshot IDs" }
+                require(row.opt("title") is String) { "Invalid snapshot title" }
+                if (key == "tasks") {
+                    val categoryId = row.opt("categoryId")
+                    require(categoryId is String && categoryId in categoryIds && row.opt("isDone") is Boolean) {
+                        "Invalid snapshot task"
+                    }
+                }
+            }
+        }
+        if (state.has("hideTaskTitles")) require(state.opt("hideTaskTitles") is Boolean)
+        if (state.has("appliedNativeActions")) {
+            val applied = state.getJSONArray("appliedNativeActions")
+            val ids = HashSet<String>()
+            for (i in 0 until applied.length()) {
+                val id = applied.opt(i)
+                require(id is String && id.isNotBlank() && ids.add(id)) { "Invalid native receipts" }
             }
         }
     }
@@ -205,6 +242,7 @@ object PlannerStorage {
 
     /** The title the user chose in the app (falls back to "Planner"). */
     fun title(state: JSONObject?): String {
+        if (state?.optBoolean("hideTaskTitles", false) == true) return "Planner"
         val t = state?.optString("appTitle", "")?.trim().orEmpty()
         return if (t.isEmpty()) "Planner" else t
     }
@@ -300,6 +338,13 @@ object PlannerStorage {
 
     fun pageCount(rows: List<WidgetRow>, size: Int = PAGE_SIZE): Int = pages(rows, size).size
 
+    private fun privateCategoryTitle(id: String): String = when (id) {
+        "important" -> "Important Tasks"
+        "daily" -> "Daily Tasks"
+        "tasks" -> "Tasks"
+        else -> "List"
+    }
+
     fun rows(state: JSONObject): List<WidgetRow> {
         val cats = state.optJSONArray("categories") ?: return emptyList()
         // Privacy mode: show a generic label; ids and done state still drive the tap actions.
@@ -313,7 +358,8 @@ object PlannerStorage {
             .sortedBy { it.optInt("sortOrder", 0) }
         for (c in sortedCats) {
             val mine = byCategory[c.optString("id")].orEmpty()
-            out.add(WidgetRow(true, c.optString("title"), null, false, c.optString("id")))
+            val id = c.optString("id")
+            out.add(WidgetRow(true, if (hide) privateCategoryTitle(id) else c.optString("title"), null, false, id))
             if (!c.optBoolean("isCollapsed", false)) {
                 for (t in mine) {
                     out.add(WidgetRow(false, if (hide) "Task" else t.optString("title"), t.optString("id"), t.optBoolean("isDone", false)))

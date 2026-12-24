@@ -1087,6 +1087,28 @@ void main() {
       expect(snapOf(b).tasks.any((t) => t.title == 'Buy groceries'), isTrue);
     });
 
+    test('Android redacts labels in the shared copy, without altering the DB', () async {
+      final b = JournalBridge();
+      final s = mk(b, PlannerDb(path: inMemoryDatabasePath));
+      await s.init();
+      await s.setText('appTitle', 'Sensitive heading');
+      await s.addCategory('Sensitive list');
+      await s.setHideTaskTitles(true);
+      final raw = b.stored!;
+      expect(raw, isNot(contains('Sensitive heading')));
+      expect(raw, isNot(contains('Sensitive list')));
+      expect(raw, isNot(contains('Buy groceries')));
+      expect(snapOf(b).categories.any((c) => c.title == 'List'), isTrue);
+      expect(snapOf(b).tasks.every((t) => t.tagLabel == null), isTrue);
+      expect(s.appTitle, 'Sensitive heading');
+      expect(s.categories.any((c) => c.title == 'Sensitive list'), isTrue);
+      expect(task(s, 't_seed_7').tagLabel, 'Home');
+      await s.setHideTaskTitles(false);
+      expect(jsonDecode(b.stored!)['appTitle'], 'Sensitive heading');
+      expect(snapOf(b).categories.any((c) => c.title == 'Sensitive list'), isTrue);
+      expect(snapOf(b).tasks.any((t) => t.title == 'Buy groceries'), isTrue);
+    });
+
     test('the setting survives a restart', () async {
       final db = PlannerDb(path: inMemoryDatabasePath);
       final b = FakeBridge();

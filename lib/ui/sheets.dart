@@ -585,7 +585,7 @@ class _SettingsSheet extends StatelessWidget {
           SwitchListTile(
             title: const Text('Hide task titles on lock screen'),
             subtitle: const Text(
-                'Show generic labels in lock-screen widgets and reminders'),
+                'On Android, hide task, list and app titles in widgets and reminders'),
             value: store.hideTaskTitles,
             onChanged: store.setHideTaskTitles,
           ),

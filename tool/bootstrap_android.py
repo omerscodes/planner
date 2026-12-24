@@ -187,7 +187,7 @@ if ".ReminderReceiver" not in m:
     m = m.replace("</application>", '    <receiver android:name=".ReminderReceiver" android:exported="false" />\n    </application>', 1)
 if ".PlannerWidgetProvider" not in m:
     receivers = """
-        <receiver android:name=".PlannerWidgetProvider" android:exported="true">
+        <receiver android:name=".PlannerWidgetProvider" android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -205,6 +205,9 @@ if ".PlannerWidgetProvider" not in m:
         </receiver>
     """
     m = m.replace("</application>", receivers + "</application>", 1)
+# Also repair a previously generated template; do not leave a public widget receiver.
+m = re.sub(r'(<receiver\b[^>]*android:name="(?:com\.planner\.app)?\.PlannerWidgetProvider"[^>]*android:exported=")true(")', r'\1false\2', m)
+m = re.sub(r'(<receiver\b[^>]*android:exported=")true("[^>]*android:name="(?:com\.planner\.app)?\.PlannerWidgetProvider")', r'\1false\2', m)
 for action in ("TIME_SET", "TIMEZONE_CHANGED", "MY_PACKAGE_REPLACED"):
     tag = f'<action android:name="android.intent.action.{action}" />'
     if tag not in m:

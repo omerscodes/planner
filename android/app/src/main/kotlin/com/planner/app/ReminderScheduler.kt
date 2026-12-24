@@ -208,7 +208,7 @@ object ReminderScheduler {
             PendingIntent.getActivity(ctx, 2, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
         val shownTitle = if (state.optBoolean("hideTaskTitles")) "Task reminder"
-            else saved.optString("title", task.optString("title", "Task reminder"))
+            else task.optString("title", "Task reminder")
         val n = NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_planner)
             .setContentTitle("Reminder")

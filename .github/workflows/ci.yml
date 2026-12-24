@@ -9,12 +9,17 @@ on:
         required: false
         type: string
 
+permissions:
+  contents: read
+
 jobs:
   flutter:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Locate Planner sources (unzips planner-updated.zip if present)
         run: |
@@ -26,12 +31,12 @@ jobs:
           fi
           echo "SRC=$(realpath "$SRC")" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: "3.50.4"
           channel: stable
@@ -52,7 +57,7 @@ jobs:
           fingerprint=$( (flutter --version --machine; cat android/gradle/wrapper/gradle-wrapper.properties; cat android/settings.gradle*; cat android/app/build.gradle*) | sha256sum | cut -d' ' -f1)
           echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.gradle/caches/modules-2
@@ -78,7 +83,7 @@ jobs:
         run: |
           bash "$SRC/tool/android_build_retry.sh"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: planner-debug-apk
           path: ${{ runner.temp }}/planner_app/build/app/outputs/flutter-apk/app-debug.apk
@@ -91,7 +96,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Android API 34 runtime and native integration tests
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 34
           arch: x86_64
@@ -102,7 +107,7 @@ jobs:
 
       - name: Upload emulator evidence and test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: planner-android-emulator-qa
           path: |
@@ -118,7 +123,7 @@ jobs:
           cp "$outputs/debug/app-debug.apk" "$RUNNER_TEMP/native-apks/target.apk"
           cp "$outputs/androidTest/debug/app-debug-androidTest.apk" "$RUNNER_TEMP/native-apks/test.apk"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: planner-native-test-apks
           path: ${{ runner.temp }}/native-apks
@@ -133,12 +138,14 @@ jobs:
       matrix:
         api: [30, 35, 36]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: planner-debug-apk
           path: ${{ runner.temp }}/compat-app
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: planner-native-test-apks
           path: ${{ runner.temp }}/compat-native
@@ -148,7 +155,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Launch, restart and native integration tests
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
@@ -159,7 +166,7 @@ jobs:
 
       - name: Upload compatibility evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: planner-android-api-${{ matrix.api }}-qa
           path: ${{ runner.temp }}/compat-qa
@@ -173,7 +180,9 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Resolve previous build
         id: baseline
         env:
@@ -198,14 +207,14 @@ jobs:
           else
             echo "::notice::No prior APK available; manually dispatch CI with an earlier baseline run ID."
           fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: steps.baseline.outputs.run_id != ''
         with:
           name: planner-debug-apk
           run-id: ${{ steps.baseline.outputs.run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/upgrade-old
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: steps.baseline.outputs.run_id != ''
         with:
           name: planner-debug-apk
@@ -218,7 +227,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Verify old-to-new in-place APK update
         if: steps.baseline.outputs.run_id != ''
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 34
           arch: x86_64
@@ -226,7 +235,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 600
           script: bash tool/android_upgrade_test.sh "$RUNNER_TEMP/upgrade-old/app-debug.apk" "$RUNNER_TEMP/upgrade-new/app-debug.apk" "$RUNNER_TEMP/upgrade-qa"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always() && steps.baseline.outputs.run_id != ''
         with:
           name: planner-android-upgrade-qa
@@ -237,7 +246,9 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Locate Planner sources (unzips planner-updated.zip if present)
         run: |

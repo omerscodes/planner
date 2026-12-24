@@ -26,19 +26,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: '3.50.4'
           channel: stable
           cache: true
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.gradle/caches/modules-2
@@ -48,14 +48,14 @@ jobs:
             ${{ runner.os }}-planner-release-gradle-
             ${{ runner.os }}-planner-gradle-v1-
       - name: Release audit and runtime harness regression tests
-        run: python3 -m unittest discover -s tool -p 'test_android_release_*.py'
+        run: python3 -m unittest discover -s tool -p 'test_*.py'
       - name: Generate release project and resolve dependencies
         run: |
           flutter create --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/planner-release"
           python3 tool/bootstrap_android.py . "$RUNNER_TEMP/planner-release"
           cd "$RUNNER_TEMP/planner-release"
           if [ -f pubspec.lock ]; then flutter pub get --enforce-lockfile; else flutter pub get; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: planner-release-dependency-lock
           path: ${{ runner.temp }}/planner-release/pubspec.lock
@@ -68,12 +68,17 @@ jobs:
           flutter test
       - name: Build and validate test-signed Android App Bundle
         run: bash tool/android_release.sh qa "$RUNNER_TEMP/planner-release" "$RUNNER_TEMP/qa-release"
-      - uses: actions/upload-artifact@v4
+      - name: Inventory resolved Android release runtime dependencies
+        working-directory: ${{ runner.temp }}/planner-release/android
+        env:
+          PLANNER_MAVEN_INVENTORY: ${{ runner.temp }}/qa-release/maven-runtime.json
+        run: ./gradlew -I "$GITHUB_WORKSPACE/tool/security_dependencies.gradle" :app:plannerSecurityInventory
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: planner-release-QA-DO-NOT-UPLOAD
           path: ${{ runner.temp }}/qa-release
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
           name: planner-release-audit-diagnostics
@@ -82,6 +87,27 @@ jobs:
             ${{ runner.temp }}/qa-release/*.txt
             ${{ runner.temp }}/qa-release/*.json
           if-no-files-found: ignore
+
+  security-dependencies:
+    needs: release-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: planner-release-QA-DO-NOT-UPLOAD
+          path: ${{ runner.temp }}/qa
+      - name: Scan exact dependency versions against OSV
+        run: python3 tool/security_audit.py "$RUNNER_TEMP/qa/pubspec.lock" "$RUNNER_TEMP/qa/maven-runtime.json" "$RUNNER_TEMP/security/dependency-audit.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: planner-security-dependency-audit
+          path: ${{ runner.temp }}/security
+          if-no-files-found: error
 
   release-runtime:
     needs: release-build
@@ -100,10 +126,10 @@ jobs:
             page: 16384
             ram: 4096M
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: planner-release-QA-DO-NOT-UPLOAD
           path: ${{ runner.temp }}/qa
@@ -113,7 +139,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Install bundle-derived release APK and test task persistence
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
@@ -124,7 +150,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 600
           script: mkdir -p "$RUNNER_TEMP/release-runtime" && adb shell cat /proc/meminfo > "$RUNNER_TEMP/release-runtime/device-memory.txt" && python3 tool/android_release_runtime.py "$RUNNER_TEMP/release-runtime" "$RUNNER_TEMP/qa/Planner-QA-DO-NOT-UPLOAD.apk" "${{ matrix.page }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: planner-release-runtime-${{ matrix.page }}
@@ -134,19 +160,19 @@ jobs:
   play-upload:
     # Never release-sign an unmerged branch, a PR or an automatic push.
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'play-upload' && github.ref_name == github.event.repository.default_branch
-    needs: [release-build, release-runtime]
+    needs: [release-build, release-runtime, security-dependencies]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     environment: google-play-upload
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: '3.50.4'
           channel: stable
@@ -162,6 +188,14 @@ jobs:
           python3 tool/bootstrap_android.py . "$RUNNER_TEMP/planner-upload"
           cd "$RUNNER_TEMP/planner-upload"
           flutter pub get --enforce-lockfile
+      - name: Recheck the dependency graph before handling upload secrets
+        working-directory: ${{ runner.temp }}/planner-upload/android
+        env:
+          PLANNER_MAVEN_INVENTORY: ${{ runner.temp }}/play-dependencies/maven-runtime.json
+        run: |
+          mkdir -p "$RUNNER_TEMP/play-dependencies"
+          ./gradlew -I "$GITHUB_WORKSPACE/tool/security_dependencies.gradle" :app:plannerSecurityInventory
+          python3 "$GITHUB_WORKSPACE/tool/security_audit.py" ../pubspec.lock "$PLANNER_MAVEN_INVENTORY" "$RUNNER_TEMP/play-dependencies/dependency-audit.json"
       - name: Explicitly sign with owner-controlled upload key and audit
         env:
           PLAY_UPLOAD_KEYSTORE_B64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_B64 }}
@@ -178,7 +212,7 @@ jobs:
           printf '%s' "$PLAY_UPLOAD_KEYSTORE_B64" | base64 -d > "$PLANNER_SIGNING_KEYSTORE"
           unset PLAY_UPLOAD_KEYSTORE_B64
           bash tool/android_release.sh upload "$RUNNER_TEMP/planner-upload" "$RUNNER_TEMP/play-release"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: planner-play-upload-bundle
           path: ${{ runner.temp }}/play-release

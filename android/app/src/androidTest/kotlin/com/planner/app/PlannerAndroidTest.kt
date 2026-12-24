@@ -147,6 +147,18 @@ class PlannerAndroidTest {
         journal.edit().putString("actions", "[damaged").commit()
         assertEquals(2, actions().length())
         assertEquals("[damaged", journal.getString("quarantinedActions", null))
+        val good = actions().toString()
+        // Syntactically valid corruption is also rejected, without losing actions.
+        val bad = JSONArray(good).apply { getJSONObject(0).put("done", "true") }
+        journal.edit().putString("actions", bad.toString()).commit()
+        assertEquals(good, actions().toString())
+        val duplicate = JSONArray(good).apply { put(getJSONObject(0)) }
+        journal.edit().putString("actions", duplicate.toString()).commit()
+        assertEquals(good, actions().toString())
+        journal.edit().putString("actions", "[{}]").putString("actionsBackup", "[{}]").commit()
+        assertNull(PlannerStorage.load(ctx))
+        assertEquals("[{}]", journal.getString("actions", null))
+        journal.edit().putString("actions", good).putString("actionsBackup", good).commit()
         assertTrue(task(PlannerStorage.load(ctx), 0).getBoolean("isDone"))
         assertTrue(task(PlannerStorage.load(ctx), 1).getBoolean("isDone"))
     }
@@ -167,6 +179,11 @@ class PlannerAndroidTest {
     }
 
     @Test fun pagesClampAndWrapAndWidgetActuallyInflates() {
+        for (receiver in listOf(PlannerWidgetProvider::class.java, PlannerActionReceiver::class.java,
+                ReminderReceiver::class.java, PlannerBootReceiver::class.java)) {
+            val info = ctx.packageManager.getReceiverInfo(android.content.ComponentName(ctx, receiver), 0)
+            assertFalse("Receiver is exported: ${receiver.simpleName}", info.exported)
+        }
         PlannerStorage.changePage(ctx, -1)
         assertEquals(0, actions().length())
         PlannerStorage.changePage(ctx, 99)
@@ -190,7 +207,13 @@ class PlannerAndroidTest {
     }
 
     @Test fun privateTitlesNeverAppearInWidgetRowsOrNotificationViews() {
-        publish(fixture(hidden = true))
+        val hidden = fixture(hidden = true).put("appTitle", "Private app heading")
+        hidden.getJSONArray("categories").getJSONObject(0).put("title", "Private list heading")
+        hidden.getJSONArray("categories").put(JSONObject().put("id", "custom").put("title", "Private custom list"))
+        publish(hidden)
+        assertEquals("Planner", PlannerStorage.title(PlannerStorage.load(ctx)))
+        assertEquals(setOf("Tasks", "List"),
+            PlannerStorage.rows(PlannerStorage.load(ctx)!!).filter { it.isHeader }.map { it.title }.toSet())
         LockScreenCard.enable(ctx)
         eventually { notice(id = LockScreenCard.NOTIF_ID) != null }
         val n = notice(id = LockScreenCard.NOTIF_ID)!!.notification

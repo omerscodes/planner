@@ -64,6 +64,13 @@ class WidgetSyncBridge {
   /// Title shown for every task while "hide task titles" is on.
   static const hiddenTaskTitle = 'Task';
 
+  static String _privateCategoryTitle(String id) => switch (id) {
+        'important' => 'Important Tasks',
+        'daily' => 'Daily Tasks',
+        'tasks' => 'Tasks',
+        _ => 'List',
+      };
+
   /// Decides one task that differs between the snapshot (edited natively) and
   /// the database. The native copy wins unless the app's copy is strictly newer:
   /// higher revision, or the same revision with a later change time. A native
@@ -137,6 +144,7 @@ class WidgetSyncBridge {
         'categories': [
           for (final c in categories) {
             ...c.toJson(),
+            if (journalBacked && hideTaskTitles) 'title': _privateCategoryTitle(c.id),
             'resetHour': c.resetHour,
             'carryOver': c.carryOver,
             'lastResetDay': resetDays[c.id],
@@ -144,9 +152,13 @@ class WidgetSyncBridge {
         ],
         'tasks': [
           for (final t in tasks)
-            {...t.toJson(), if (hideTaskTitles) 'title': hiddenTaskTitle},
+            {
+              ...t.toJson(),
+              if (hideTaskTitles) 'title': hiddenTaskTitle,
+              if (journalBacked) 'tagLabel': null,
+            },
         ],
-        'appTitle': appTitle,
+        'appTitle': journalBacked && hideTaskTitles ? 'Planner' : appTitle,
         'hideTaskTitles': hideTaskTitles,
       });
 

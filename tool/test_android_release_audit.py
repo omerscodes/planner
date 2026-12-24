@@ -7,12 +7,15 @@ MANIFEST = """<manifest xmlns:android="http://schemas.android.com/apk/res/androi
  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
- <application android:allowBackup="false" android:usesCleartextTraffic="false">
- <activity android:name=".MainActivity" android:exported="true"/>
+ <application android:allowBackup="false" android:usesCleartextTraffic="false"
+ android:fullBackupContent="@xml/planner_backup_rules" android:dataExtractionRules="@xml/planner_data_extraction_rules">
+ <activity android:name=".MainActivity" android:exported="true">
+ <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+ </activity>
  <receiver android:name=".PlannerActionReceiver" android:exported="false"/>
  <receiver android:name=".ReminderReceiver" android:exported="false"/>
  <receiver android:name=".PlannerBootReceiver" android:exported="false"/>
- <receiver android:name=".PlannerWidgetProvider" android:exported="true"/>
+ <receiver android:name=".PlannerWidgetProvider" android:exported="false"/>
  </application></manifest>"""
 
 
@@ -78,6 +81,25 @@ class ReleaseAuditTest(unittest.TestCase):
     def test_foreground_permission_gate(self):
         with self.assertRaisesRegex(ValueError, "Unexpected permissions"):
             manifest_checks(MANIFEST.replace("<application", '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/><application'), "1.0.0", 5)
+
+    def test_security_regressions(self):
+        cases = [
+            (MANIFEST.replace('PlannerWidgetProvider" android:exported="false"', 'PlannerWidgetProvider" android:exported="true"'), "receiver"),
+            (MANIFEST.replace(".PlannerActionReceiver", "other.PlannerActionReceiver"), "receiver"),
+            (MANIFEST.replace('android:allowBackup="false"', 'android:allowBackup="true"'), "Backup"),
+            (MANIFEST.replace('@xml/planner_data_extraction_rules', '@xml/other'), "backup"),
+            (MANIFEST.replace('android:usesCleartextTraffic="false"', 'android:usesCleartextTraffic="true"'), "Cleartext"),
+            (MANIFEST.replace('<application ', '<application android:debuggable="true" '), "Debug"),
+            (MANIFEST.replace('</application>', '<profileable android:shell="true"/></application>'), "profileable"),
+            (MANIFEST.replace('</application>', '<receiver android:name=".Other"><intent-filter/></receiver></application>'), "Implicit"),
+            (MANIFEST.replace('</application>', '<receiver android:name=".StressQaReceiver" android:exported="false"/></application>'), "Unexpected component"),
+            (MANIFEST.replace('android.intent.action.MAIN', 'android.intent.action.VIEW'), "launcher intent"),
+            (MANIFEST.replace('</application>', '<provider android:name=".Provider" android:exported="false" android:grantUriPermissions="true"/></application>'), "URI grant"),
+        ]
+        for xml, message in cases:
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(ValueError, message):
+                    manifest_checks(xml, "1.0.0", 5)
 
     def test_alignment(self):
         elf = bytearray(120)

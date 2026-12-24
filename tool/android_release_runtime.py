@@ -182,6 +182,20 @@ class ReleaseRuntime:
         root = self.launch("cold-home")
         root = self.wait_for("Completed Tasks (0)", TASK)
         self.shot("cold-home")
+        self.stage = "external-access"
+        access = self.command_file("private-storage-probe.txt", "shell", "run-as", PACKAGE, "id", check=False)
+        if access.returncode == 0 or "not debuggable" not in (access.stdout + access.stderr).decode(errors="replace").lower():
+            raise RuntimeError("Could not establish release private-storage run-as denial")
+        self.result["runAsRejected"] = True
+        # A different UID must not invoke the private checkbox receiver directly.
+        self.command_file("external-broadcast-probe.txt", "shell", "am", "broadcast",
+                          "-n", PACKAGE + "/.PlannerActionReceiver", "-a",
+                          PACKAGE + ".action.TOGGLE", "--es", "task_id", "t_seed_1", check=False)
+        # Force re-read of the journal so even a background-only change is caught.
+        adb("shell", "am", "force-stop", PACKAGE)
+        root = self.launch("external-access-restart")
+        root = self.wait_for("Completed Tasks (0)", TASK)
+        self.result["externalToggleDidNotChangeTask"] = True
         self.stage = "complete-task"
         self.tap(checkbox_for(root, TASK))
         root = self.wait_for("Completed Tasks (1)")

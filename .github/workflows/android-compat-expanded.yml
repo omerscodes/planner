@@ -1,9 +1,5 @@
 name: Android expanded compatibility
 on:
-  push:
-    branches: [main, feature/android-phase3-device-qa]
-    paths:
-      - '.github/workflows/android-compat-expanded.yml'
   workflow_dispatch:
     inputs:
       debug_run_id:
@@ -27,7 +23,7 @@ jobs:
       debug_run: ${{ steps.source.outputs.debug_run }}
       release_run: ${{ steps.source.outputs.release_run }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -35,8 +31,8 @@ jobs:
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
-          DEBUG_RUN: ${{ inputs.debug_run_id || '51574744059' }}
-          RELEASE_RUN: ${{ inputs.release_run_id || '51574181268' }}
+          DEBUG_RUN: ${{ inputs.debug_run_id }}
+          RELEASE_RUN: ${{ inputs.release_run_id }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/provenance"
@@ -71,7 +67,7 @@ jobs:
             echo "${kind}_run=$run" >> "$GITHUB_OUTPUT"
             echo "$kind APK source: $sha / run $run"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: planner-compat-provenance
@@ -124,22 +120,22 @@ jobs:
             page: 16384
             target: google_apis_ps16k
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: planner-debug-apk
           run-id: ${{ needs.provenance.outputs.debug_run }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/debug
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: planner-native-test-apks
           run-id: ${{ needs.provenance.outputs.debug_run }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/native
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: planner-release-QA-DO-NOT-UPLOAD
           run-id: ${{ needs.provenance.outputs.release_run }}
@@ -154,7 +150,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Release task persistence, debug runtime and 19 native tests
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
@@ -163,7 +159,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 600
           script: bash tool/android_compat_matrix.sh "${{ matrix.api }}" "${{ matrix.page }}" "$RUNNER_TEMP/release/Planner-QA-DO-NOT-UPLOAD.apk" "$RUNNER_TEMP/debug/app-debug.apk" "$RUNNER_TEMP/native" "$RUNNER_TEMP/compat"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: planner-expanded-api-${{ matrix.api }}-page-${{ matrix.page }}

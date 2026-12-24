@@ -38,7 +38,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Resolve source APK
         id: source
         env:
@@ -69,7 +71,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/planner-screenshots"
           echo "$run_id" > "$RUNNER_TEMP/planner-screenshots/source-run.txt"
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: planner-debug-apk
           run-id: ${{ steps.source.outputs.run_id }}
@@ -85,7 +87,7 @@ jobs:
       - name: Capture running Android app
         env:
           CAPTURE_MODE: ${{ inputs.capture_mode || 'verify' }}
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 34
           arch: x86_64
@@ -94,7 +96,7 @@ jobs:
           emulator-boot-timeout: 600
           script: adb install "$RUNNER_TEMP/planner-preview-apk/app-debug.apk" && python3 "$GITHUB_WORKSPACE/tool/android_preview.py" "$RUNNER_TEMP/planner-screenshots" "$CAPTURE_MODE"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: planner-android-screenshots
