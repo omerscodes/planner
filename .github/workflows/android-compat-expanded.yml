@@ -1,5 +1,8 @@
 name: Android expanded compatibility
 on:
+  push:
+    branches: [qa/android-edge-recovery-20261225]
+    paths: ['.github/workflows/android-compat-expanded.yml']
   workflow_dispatch:
     inputs:
       debug_run_id:
@@ -18,7 +21,7 @@ permissions:
 jobs:
   provenance:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     outputs:
       debug_run: ${{ steps.source.outputs.debug_run }}
       release_run: ${{ steps.source.outputs.release_run }}
@@ -31,8 +34,8 @@ jobs:
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
-          DEBUG_RUN: ${{ inputs.debug_run_id }}
-          RELEASE_RUN: ${{ inputs.release_run_id }}
+          DEBUG_RUN: ${{ inputs.debug_run_id || '51851060193' }}
+          RELEASE_RUN: ${{ inputs.release_run_id || '51851060257' }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/provenance"
@@ -49,7 +52,7 @@ jobs:
             sha=$(jq -er --arg workflow "$workflow" 'select(.path == $workflow) | .head_sha' "$RUNNER_TEMP/provenance/$kind-run.json")
             # Only the artifact-producing Android job must be complete. The
             # unrelated macOS job may remain queued; never reuse failed builds.
-            for attempt in $(seq 1 45); do
+            for attempt in $(seq 1 75); do
               state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" |
                 jq -r --arg job "$job" '[.jobs[] | select(.name == $job)][0].conclusion // "pending"')
               [[ "$state" == success ]] && break
