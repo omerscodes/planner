@@ -13,32 +13,54 @@ import 'privacy_policy.dart';
 
 Future<String?> promptText(BuildContext context,
     {required String title, String initial = ''}) async {
-  final c = TextEditingController(text: initial);
   final r = await showDialog<String>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(title),
-      content: MergeSemantics(
-        child: Semantics(
-          label: title,
-          child: TextField(
-            controller: c,
-            autofocus: true,
-            decoration: InputDecoration(label: ExcludeSemantics(child: Text(title))),
-            maxLength: 40,
-            textCapitalization: TextCapitalization.sentences,
-            onSubmitted: (v) => Navigator.pop(ctx, v),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-        TextButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Save')),
-      ],
-    ),
+    builder: (_) => _TextPrompt(title: title, initial: initial),
   );
   final v = r?.trim();
   return (v == null || v.isEmpty) ? null : v;
+}
+
+class _TextPrompt extends StatefulWidget {
+  const _TextPrompt({required this.title, required this.initial});
+  final String title;
+  final String initial;
+
+  @override
+  State<_TextPrompt> createState() => _TextPromptState();
+}
+
+class _TextPromptState extends State<_TextPrompt> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: MergeSemantics(
+      child: Semantics(
+        label: widget.title,
+        child: TextField(
+          controller: _controller,
+          autofocus: true,
+          decoration: InputDecoration(label: ExcludeSemantics(child: Text(widget.title))),
+          maxLength: 40,
+          textCapitalization: TextCapitalization.sentences,
+          onSubmitted: (v) => Navigator.pop(context, v),
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      TextButton(onPressed: () => Navigator.pop(context, _controller.text), child: const Text('Save')),
+    ],
+  );
 }
 
 // ------------------------------------------------------- quick add / edit
@@ -98,25 +120,37 @@ class _TaskSheetState extends State<_TaskSheet> {
     super.dispose();
   }
 
+  // Existing dates may fall outside the picker range after a clock change
+  // or an import. Keep the saved value until the user actually picks a date.
+  DateTime _pickerInitial(DateTime? saved, DateTime fallback,
+      DateTime first, DateTime last) {
+    final date = DateUtils.dateOnly(saved ?? fallback);
+    if (date.isBefore(first) || date.isAfter(last)) return fallback;
+    return date;
+  }
+
   Future<void> _pickDue() async {
     final now = DateTime.now();
     final first = DateTime(now.year - 1);
+    final last = DateTime(now.year + 6);
     final d = await showDatePicker(
       context: context,
-      initialDate: (_due != null && _due!.isAfter(first)) ? _due! : now,
+      initialDate: _pickerInitial(_due, now, first, last),
       firstDate: first,
-      lastDate: DateTime(now.year + 6),
+      lastDate: last,
     );
-    if (d != null) setState(() => _due = d);
+    if (d != null && mounted) setState(() => _due = d);
   }
 
   Future<void> _pickReminder() async {
     final now = DateTime.now();
+    final first = DateUtils.dateOnly(now);
+    final last = DateTime(now.year + 6);
     final d = await showDatePicker(
       context: context,
-      initialDate: (_rem != null && _rem!.isAfter(now)) ? _rem! : now,
-      firstDate: DateTime(now.year, now.month, now.day),
-      lastDate: DateTime(now.year + 6),
+      initialDate: _pickerInitial(_rem, now, first, last),
+      firstDate: first,
+      lastDate: last,
     );
     if (d == null || !mounted) return;
     final t = await showTimePicker(
@@ -792,6 +826,7 @@ class _ListEditorState extends State<_ListEditor> {
   }
 
   Future<void> _delete() async {
+    if (_saving) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -803,9 +838,17 @@ class _ListEditorState extends State<_ListEditor> {
         ],
       ),
     );
-    if (ok == true && mounted) {
-      widget.store.deleteCategory(widget.category.id);
-      Navigator.pop(context);
+    if (ok == true && mounted && !_saving) {
+      setState(() => _saving = true);
+      try {
+        await widget.store.deleteCategory(widget.category.id);
+        if (mounted) Navigator.pop(context);
+      } catch (_) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not delete list. Please try again.')));
+      } finally {
+        if (mounted) setState(() => _saving = false);
+      }
     }
   }
 

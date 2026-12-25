@@ -183,7 +183,7 @@ object PlannerStorage {
                     if (id != a.optString("categoryId") ||
                         c.optInt("resetHour", -1) != a.optInt("hour", -2)) continue
                     val day = a.getString("day")
-                    val prior = c.optString("lastResetDay", "")
+                    val prior = resetMarker(c)
                     if (prior.isNotEmpty() && day <= prior) continue
                     c.put("lastResetDay", day)
                     if (prior.isEmpty()) continue
@@ -199,6 +199,11 @@ object PlannerStorage {
             }
         }
     }
+
+    // Android's JSONObject may stringify JSONObject.NULL as "null"; this
+    // is not a reset marker and must not block all future daily resets.
+    private fun resetMarker(category: JSONObject): String =
+        category.opt("lastResetDay").let { if (validDay(it)) it as String else "" }
 
     private fun dayKey(hour: Int): String {
         val date = java.util.GregorianCalendar()
@@ -239,7 +244,7 @@ object PlannerStorage {
                 val hour = c.optInt("resetHour", -1)
                 if (hour !in 0..23) continue
                 val day = dayKey(hour)
-                val last = c.optString("lastResetDay", "")
+                val last = resetMarker(c)
                 if (last.isEmpty() || day > last) {
                     val a = action("reset").put("categoryId", c.getString("id"))
                         .put("hour", hour).put("day", day)

@@ -62,6 +62,19 @@ object ReminderScheduler {
 
     @Synchronized
     fun schedule(ctx: Context, id: String, atMillis: Long, title: String) {
+        val prior = try {
+            prefs(ctx).getString(id, null)?.let { JSONObject(it) }
+        } catch (_: Exception) { null }
+        // Repeated edits to unrelated task fields must not postpone an inexact
+        // alarm. A partially armed record can be repaired using its old token.
+        if (prior != null && prior.optLong("at") == atMillis &&
+            prior.optString("title") == title && prior.optString("token").isNotEmpty()) {
+            if (!prior.optBoolean("armed", false)) {
+                arm(ctx, id, prior, maxOf(System.currentTimeMillis(), prior.optLong("triggerAt", atMillis)))
+            }
+            return
+        }
+        if (prior == null || prior.optLong("at") != atMillis) dismissPosted(ctx, id)
         val token = UUID.randomUUID().toString()
         val saved = JSONObject().put("at", atMillis).put("title", title).put("token", token)
         arm(ctx, id, saved, atMillis)
@@ -89,7 +102,10 @@ object ReminderScheduler {
         alarm.cancel()
         dismissPosted(ctx, id)
         // Remove any notification posted by older builds.
-        NotificationManagerCompat.from(ctx).cancel(id.hashCode())
+        val manager = ctx.getSystemService(NotificationManager::class.java)
+        if (manager.activeNotifications.any {
+                it.tag == null && it.id == id.hashCode() && it.notification.channelId == CHANNEL_ID
+            }) manager.cancel(id.hashCode())
     }
 
     /** Repair the native cache from SQLite after publishing the canonical
@@ -99,6 +115,12 @@ object ReminderScheduler {
     fun reconcile(ctx: Context, records: List<Map<String, Any>>) {
         val expected = records.associateBy { it["id"] as String }
         prefs(ctx).all.keys.filter { it !in expected }.forEach { cancel(ctx, it) }
+        val manager = ctx.getSystemService(NotificationManager::class.java)
+        for (notice in manager.activeNotifications) {
+            if (notice.id == NOTIF_ID && notice.tag != null && notice.tag !in expected) {
+                manager.cancel(notice.tag, notice.id)
+            }
+        }
         val now = System.currentTimeMillis()
         for ((id, record) in expected) {
             val at = (record["at"] as Number).toLong()
@@ -138,8 +160,10 @@ object ReminderScheduler {
             try {
                 val o = JSONObject(raw as String)
                 val at = o.getLong("at")
-                if (at > now) schedule(ctx, id, at, o.getString("title"))
-                else if (now - at <= MAX_LATE_MS) fire(ctx, id, o.optString("token"))
+                if (at > now) {
+                    o.put("token", UUID.randomUUID().toString())
+                    arm(ctx, id, o, at)
+                } else if (now - at <= MAX_LATE_MS) fire(ctx, id, o.optString("token"))
                 else cancel(ctx, id)
             } catch (e: Exception) {
                 // A bad entry must not prevent other reminders from restoring.
@@ -160,8 +184,9 @@ object ReminderScheduler {
     @SuppressLint("MissingPermission")
     @Synchronized
     fun fire(ctx: Context, id: String, token: String) {
-        val raw = prefs(ctx).getString(id, null) ?: return
-        val saved = try { JSONObject(raw) } catch (_: Exception) { return }
+        val saved = try {
+            prefs(ctx).getString(id, null)?.let { JSONObject(it) }
+        } catch (_: Exception) { null } ?: return
         // Ignore cancelled, superseded, early or legacy broadcasts. In particular,
         // an old alarm must never consume a newer reminder for the same task.
         if (token.isEmpty() || saved.optString("token") != token) return
@@ -190,7 +215,10 @@ object ReminderScheduler {
             return
         }
         val task = activeTask(state, id)
-        if (task == null) {
+        // New canonical snapshots carry an explicit hasReminder flag.
+        // An old alarm can survive an interrupted cancellation/reconciliation.
+        // Legacy snapshots without the flag retain their previous behavior.
+        if (task == null || (task.has("hasReminder") && !task.optBoolean("hasReminder"))) {
             cancel(ctx, id)
             return
         }

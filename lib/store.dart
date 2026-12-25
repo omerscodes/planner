@@ -27,6 +27,19 @@ class PlannerStore extends ChangeNotifier {
     _db.clock = _now; // task stamps follow the app clock
   }
 
+  bool _disposed = false;
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
   final ReminderBridge _reminders;
 
   final DateTime Function() _now;
@@ -50,6 +63,7 @@ class PlannerStore extends ChangeNotifier {
   String? operationError;
   final Set<String> _nativeAcks = {};
   bool _syncPending = false;
+  final Map<String, Task> _deferredSchedules = {};
   bool _checkingNative = false;
   Future<void>? _initializing;
   final Random _random = Random.secure();
@@ -106,9 +120,12 @@ class PlannerStore extends ChangeNotifier {
   /// screen can show the error instead of spinning forever.
   String? initError;
 
-  Future<void> init() => _initializing ??= _initSafely().whenComplete(() {
-    _initializing = null;
-  });
+  Future<void> init() {
+    if (_disposed || ready) return Future.value();
+    return _initializing ??= _initSafely().whenComplete(() {
+      _initializing = null;
+    });
+  }
 
   Future<void> _initSafely() async {
     try {
@@ -220,7 +237,7 @@ class PlannerStore extends ChangeNotifier {
       _applyText(k, preferences['text_$k'] ?? _textDefaults[k]!);
     }
     await _reconcile();
-    await _reconcileNativeActions();
+    await _reconcileNativeActions(pruneReceipts: true);
     await _dailyReset();
     await _reload();
     if (_db.restoredFromBackup) {
@@ -241,6 +258,7 @@ class PlannerStore extends ChangeNotifier {
 
   /// Call when the app returns to the foreground.
   Future<void> onResume() async {
+    if (_disposed) return;
     if (!ready) {
       // A start that failed (say the database was briefly locked) gets another
       // chance whenever the app comes back, with no loading screen.
@@ -256,20 +274,23 @@ class PlannerStore extends ChangeNotifier {
   }
 
   Future<void> _reload() async {
-    categories = await _db.categories();
-    _tasks = await _db.tasks();
+    final nextCategories = await _db.categories();
+    final nextTasks = await _db.tasks();
+    final nextPage = int.tryParse(await _db.getMeta('currentPage') ?? '') ?? 0;
     final open = <String, List<Task>>{};
     final completed = <Task>[];
-    for (final task in _tasks) {
+    for (final task in nextTasks) {
       if (task.isDone) {
         completed.add(task);
       } else {
         (open[task.categoryId] ??= []).add(task);
       }
     }
+    categories = nextCategories;
+    _tasks = nextTasks;
     _openByCategory = open;
     _completed = completed;
-    currentPage = int.tryParse(await _db.getMeta('currentPage') ?? '') ?? 0;
+    currentPage = nextPage;
   }
 
   // -------------------------------------------------------------------- sync
@@ -292,27 +313,44 @@ class PlannerStore extends ChangeNotifier {
   }
 
   Future<void> _publish({required bool backedUp}) async {
-    final markers = await _db.getMetas(
-        categories.map((c) => 'lastReset_${c.id}'));
-    final resetDays = <String, String?>{
-      for (final c in categories) c.id: markers['lastReset_${c.id}'],
-    };
-    final json = WidgetSyncBridge.encode(
-      updatedAt: _now(),
-      currentPage: currentPage,
-      categories: categories,
-      tasks: _tasks,
-      resetDays: resetDays,
-      appliedNativeActions: _nativeAcks.toList(),
-      appTitle: appTitle,
-      hideTaskTitles: hideTaskTitles,
-      journalBacked: _bridge.usesNativeJournal,
-      lockScreenEnabled: lockScreen,
-    );
     try {
+      final markers = await _db.getMetas(
+          categories.map((c) => 'lastReset_${c.id}'));
+      final resetDays = <String, String?>{
+        for (final c in categories) c.id: markers['lastReset_${c.id}'],
+      };
+      final json = WidgetSyncBridge.encode(
+        updatedAt: _now(),
+        currentPage: currentPage,
+        categories: categories,
+        tasks: _tasks,
+        resetDays: resetDays,
+        appliedNativeActions: _nativeAcks.toList(),
+        appTitle: appTitle,
+        hideTaskTitles: hideTaskTitles,
+        journalBacked: _bridge.usesNativeJournal,
+        lockScreenEnabled: lockScreen,
+      );
       await _bridge.write(json);
       await _db.setMeta('lastWrittenJson', json);
       if (_bridge.usesNativeJournal) {
+        // A very short reminder must not fire against an older snapshot that
+        // does not yet contain its task (or still marks it complete).
+        final current = {for (final t in _tasks) t.id: t};
+        for (final staged in _deferredSchedules.values.toList()) {
+          final t = current[staged.id];
+          if (t == null || t.isDone || t.reminderAt == null ||
+              t.reminderAt != staged.reminderAt) {
+            _deferredSchedules.remove(staged.id);
+            continue;
+          }
+          final at = t.reminderAt!;
+          if (_now().difference(at) <= const Duration(hours: 24)) {
+            await _reminders.schedule(t.id, at,
+                ReminderBridge.textFor(t.title, hide: hideTaskTitles));
+          }
+          _deferredSchedules.remove(t.id);
+        }
         // Repair missing/stale native reminder records after interrupted writes.
         await _reminders.reconcilePending([
           for (final t in _tasks)
@@ -381,7 +419,7 @@ class PlannerStore extends ChangeNotifier {
   /// Apply persisted Android actions in order, with a receipt committed in
   /// the same transaction as each change. A crash before acknowledgment
   /// cannot replay an old toggle over a newer app edit.
-  Future<void> _reconcileNativeActions() async {
+  Future<void> _reconcileNativeActions({bool pruneReceipts = false}) async {
     List<Map<String, dynamic>> actions;
     try {
       actions = await _bridge.readNativeActions();
@@ -390,6 +428,13 @@ class PlannerStore extends ChangeNotifier {
       _report('native journal read', e, st);
       notifyListeners();
       rethrow;
+    }
+    if (pruneReceipts && _bridge.usesNativeJournal) {
+      // If the process died after a native acknowledgment but before removing
+      // SQLite receipts, those IDs can never be replayed by the journal.
+      await _db.pruneNativeReceipts({
+        for (final action in actions) if (action['id'] is String) action['id'] as String,
+      });
     }
     if (actions.isEmpty) return;
     final changed = <String, Task>{};
@@ -526,7 +571,7 @@ class PlannerStore extends ChangeNotifier {
 
   /// Called periodically only while foregrounded; avoid writing every tick.
   Future<void> checkDailyReset() async {
-    if (!ready) return;
+    if (_disposed || !ready) return;
     try {
       final now = _now();
       final resettable = categories.where((c) => c.resetHour != null);
@@ -547,7 +592,7 @@ class PlannerStore extends ChangeNotifier {
   /// While foregrounded, receive external actions even without a lifecycle
   /// transition (split screen, notification shade, launcher overlays).
   Future<void> checkNativeChanges() async {
-    if (!ready || !_bridge.usesNativeJournal || _checkingNative) return;
+    if (_disposed || !ready || !_bridge.usesNativeJournal || _checkingNative) return;
     _checkingNative = true;
     try {
       if (_syncPending || (await _bridge.readNativeActions()).isNotEmpty) {
@@ -631,12 +676,42 @@ class PlannerStore extends ChangeNotifier {
   Future<void> _syncReminder(Task t) async {
     final at = t.reminderAt;
     if (at != null && !t.isDone && at.isAfter(_now())) {
-      await _reminders.schedule(
-          t.id, at, ReminderBridge.textFor(t.title, hide: hideTaskTitles));
+      if (_bridge.usesNativeJournal) {
+        for (final previous in _tasks) {
+          if (previous.id == t.id) {
+            if (previous.reminderAt != null && previous.reminderAt != at) {
+              await _cancelReminder(t.id);
+            }
+            break;
+          }
+        }
+        _deferredSchedules[t.id] = t;
+      } else {
+        await _reminders.schedule(
+            t.id, at, ReminderBridge.textFor(t.title, hide: hideTaskTitles));
+      }
     } else if (!_bridge.usesNativeJournal || at == null || t.isDone) {
       // On Android an overdue open reminder may be in a bounded native retry.
       // Reconciliation can retain it if still valid or cancel if its date changed.
-      await _reminders.cancel(t.id);
+      _deferredSchedules.remove(t.id);
+      await _cancelReminder(t.id);
+    } else {
+      // An overdue edit must not leave a stale, not-yet-published schedule.
+      final queued = _deferredSchedules[t.id];
+      if (queued != null && queued.reminderAt != at) {
+        _deferredSchedules.remove(t.id);
+      }
+    }
+  }
+
+  Future<void> _cancelReminder(String id) async {
+    try {
+      await _reminders.cancel(id);
+    } catch (e, st) {
+      // The local edit is already committed. Reconciliation retries the
+      // cancellation rather than misreporting the edit as a failed save.
+      _syncPending = true;
+      _report('reminder cancellation', e, st);
     }
   }
 
@@ -746,7 +821,8 @@ class PlannerStore extends ChangeNotifier {
           if (t.id == id) { deleted = t; break; }
         }
         await _db.deleteTask(id);
-        await _reminders.cancel(id);
+        _deferredSchedules.remove(id);
+        await _cancelReminder(id);
       });
       return deleted;
     } finally {
@@ -784,15 +860,40 @@ class PlannerStore extends ChangeNotifier {
         ]);
       });
 
-  Future<void> reorderCategories(int oldIndex, int newIndex) =>
-      _apply(() async {
-        if (newIndex > oldIndex) newIndex -= 1;
-        final list = [...categories];
-        list.insert(newIndex, list.removeAt(oldIndex));
-        await _db.saveCategories([
-          for (var i = 0; i < list.length; i++) list[i].copyWith(sortOrder: i),
-        ]);
-      });
+  Future<void> reorderCategories(int oldIndex, int newIndex) {
+    // Capture the displayed identities at submission, not the indexes of a
+    // potentially different list after earlier queued mutations have run.
+    final displayed = [...categories];
+    if (oldIndex < 0 || oldIndex >= displayed.length ||
+        newIndex < 0 || newIndex > displayed.length) return Future.value();
+    if (newIndex > oldIndex) newIndex--;
+    if (newIndex == oldIndex) return Future.value();
+    final moving = displayed.removeAt(oldIndex).id;
+    final before = newIndex < displayed.length ? displayed[newIndex].id : null;
+    final after = newIndex > 0 ? displayed[newIndex - 1].id : null;
+    return _apply(() async {
+      final list = [...categories];
+      final from = list.indexWhere((c) => c.id == moving);
+      if (from < 0) return;
+      final item = list.removeAt(from);
+      final next = list.indexWhere((c) => c.id == before);
+      final previous = list.indexWhere((c) => c.id == after);
+      if (before == null) {
+        list.add(item);
+      } else if (next >= 0) {
+        list.insert(next, item);
+      } else if (previous >= 0) {
+        list.insert(previous + 1, item);
+      } else {
+        // Both target neighbors disappeared; retaining the current position
+        // is safer than moving a different list or throwing a range error.
+        return;
+      }
+      await _db.saveCategories([
+        for (var i = 0; i < list.length; i++) list[i].copyWith(sortOrder: i),
+      ]);
+    });
+  }
 
   /// Built-in categories are protected. Tasks of a deleted custom category move to Tasks.
   Future<void> deleteCategory(String id) => _apply(() async {

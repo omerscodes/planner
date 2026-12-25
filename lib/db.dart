@@ -310,6 +310,11 @@ class PlannerDb {
     });
   }
 
+  /// Retire receipts left behind by a crash after native acknowledgment.
+  /// Only call with a successfully read native journal; never guess on error.
+  Future<void> pruneNativeReceipts(Set<String> activeIds) =>
+      transaction((txn) => txn.pruneNativeReceipts(activeIds));
+
   /// Runs [action] atomically: if it throws, nothing it wrote is kept.
   ///
   /// Inside [action] use only the [PlannerTxn] it is given, never this object.
@@ -407,6 +412,20 @@ class PlannerTxn {
   Future<void> deleteDoneTasks() => _e.delete('tasks',
       where: 'isDone = 1 AND categoryId NOT IN '
           '(SELECT id FROM categories WHERE resetHour IS NOT NULL)');
+
+  Future<void> pruneNativeReceipts(Set<String> activeIds) async {
+    const prefix = 'nativeAction_';
+    final rows = await _e.query('meta', columns: ['key'],
+        where: 'substr(key, 1, ?) = ?', whereArgs: [prefix.length, prefix]);
+    final batch = _e.batch();
+    for (final row in rows) {
+      final key = row['key'] as String;
+      if (!activeIds.contains(key.substring(prefix.length))) {
+        batch.delete('meta', where: 'key = ?', whereArgs: [key]);
+      }
+    }
+    await batch.commit(noResult: true);
+  }
 
   Future<void> deleteMeta(String key) async =>
       _e.delete('meta', where: 'key = ?', whereArgs: [key]);

@@ -347,6 +347,49 @@ class PlannerAndroidTest {
         assertEquals(2, actions().length())
     }
 
+    @Test fun nullResetMarkerIsInitializedOnce() {
+        val state = fixture()
+        state.getJSONArray("categories").getJSONObject(0)
+            .put("resetHour", 0).put("lastResetDay", JSONObject.NULL)
+        task(state).put("isDone", true)
+        publish(state)
+        assertTrue(task(PlannerStorage.load(ctx)).getBoolean("isDone"))
+        assertEquals("reset", actions().getJSONObject(0).getString("kind"))
+        PlannerStorage.load(ctx)
+        assertEquals(1, actions().length())
+    }
+
+    @Test fun unchangedScheduleKeepsTokenAndRemovedReminderCannotFire() {
+        val at = System.currentTimeMillis() + 360000
+        ReminderScheduler.schedule(ctx, "t0", at, "sample")
+        val first = token("t0")
+        ReminderScheduler.schedule(ctx, "t0", at, "sample")
+        assertEquals(first, token("t0"))
+        val state = fixture()
+        task(state).put("hasReminder", false)
+        publish(state)
+        reminders.edit().putString("t0", JSONObject()
+            .put("at", System.currentTimeMillis() - 1000)
+            .put("token", "old").put("title", "sample").toString()).commit()
+        ReminderScheduler.fire(ctx, "t0", "old")
+        assertFalse(reminders.contains("t0"))
+        assertNull(notice(tag = "t0"))
+    }
+
+    @Test fun reconcileRemovesPostedNoticeEvenAfterAlarmRecordConsumed() {
+        val state = fixture()
+        task(state).put("hasReminder", true)
+        publish(state)
+        reminders.edit().putString("t0", JSONObject()
+            .put("at", System.currentTimeMillis() - 1000)
+            .put("token", "due").put("title", "sample").toString()).commit()
+        ReminderScheduler.fire(ctx, "t0", "due")
+        eventually { notice(tag = "t0") != null }
+        assertFalse(reminders.contains("t0"))
+        ReminderScheduler.reconcile(ctx, emptyList())
+        eventually { notice(tag = "t0") == null }
+    }
+
     @Test fun staleAndEarlyReminderCannotConsumeEditedReminder() {
         val future = System.currentTimeMillis() + 360000
         ReminderScheduler.schedule(ctx, "t0", future, "old")

@@ -19,18 +19,18 @@ class PlannerWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val state = PlannerStorage.load(context)
-        ids.forEach { render(context, manager, it, state) }
-        PlannerStorage.scheduleResetRefresh(context, state)
+        ids.forEach { id -> PlannerRefresh.attempt("widget update") { render(context, manager, id, state) } }
+        PlannerRefresh.attempt("reset alarm") { PlannerStorage.scheduleResetRefresh(context, state) }
     }
 
     override fun onAppWidgetOptionsChanged(
         context: Context, manager: AppWidgetManager, widgetId: Int, newOptions: Bundle,
     ) {
-        render(context, manager, widgetId)
+        PlannerRefresh.attempt("widget resize") { render(context, manager, widgetId) }
     }
 
     override fun onDisabled(context: Context) {
-        PlannerStorage.scheduleResetRefresh(context)
+        PlannerRefresh.attempt("reset alarm") { PlannerStorage.scheduleResetRefresh(context) }
     }
 
     companion object {
@@ -42,7 +42,7 @@ class PlannerWidgetProvider : AppWidgetProvider() {
         fun refreshAll(context: Context, state: org.json.JSONObject? = PlannerStorage.load(context)) {
             val mgr = AppWidgetManager.getInstance(context)
             val ids = mgr.getAppWidgetIds(ComponentName(context, PlannerWidgetProvider::class.java))
-            ids.forEach { render(context, mgr, it, state) }
+            ids.forEach { id -> PlannerRefresh.attempt("widget update") { render(context, mgr, id, state) } }
         }
 
         private fun actionIntent(

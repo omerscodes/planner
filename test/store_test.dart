@@ -37,6 +37,7 @@ class JournalBridge extends FakeBridge {
   bool failRead = false;
   final actions = <Map<String, dynamic>>[];
   bool failAck = false;
+  bool failWrite = false;
   bool preparedPrivacy = false;
   bool failPrivacyGuard = false;
 
@@ -61,6 +62,7 @@ class JournalBridge extends FakeBridge {
 
   @override
   Future<void> write(String json) async {
+    if (failWrite) throw StateError('snapshot unavailable');
     final hook = duringWrite;
     duringWrite = null;
     hook?.call();
@@ -79,9 +81,13 @@ class FakeReminders extends ReminderBridge {
   final scheduled = <String>[];
   final cancelled = <String>[];
   final lastTitle = <String, String>{}; // text each reminder was last given
+  void Function(String id)? onSchedule;
+  bool failSchedule = false;
 
   @override
   Future<void> schedule(String id, DateTime at, String title) async {
+    if (failSchedule) throw StateError('schedule unavailable');
+    onSchedule?.call(id);
     scheduled.add(id);
     lastTitle[id] = title;
   }
@@ -1199,6 +1205,89 @@ void main() {
     }
     Map<String, dynamic> done(String id, String taskId, bool value) =>
         {'id': id, 'kind': 'done', 'taskId': taskId, 'done': value};
+
+    test('new Android alarm is armed only after canonical snapshot commits', () async {
+      final b = JournalBridge();
+      final r = FakeReminders();
+      final db = PlannerDb(path: inMemoryDatabasePath);
+      clock = DateTime(2026, 11, 22, 10);
+      final s = PlannerStore(db: db, bridge: b, reminders: r, now: () => clock);
+      await s.init();
+      r.onSchedule = (id) {
+        final published = WidgetSyncBridge.parse(b.stored!)!.tasks
+            .firstWhere((t) => t.id == id);
+        expect(published.hasReminder, isTrue);
+        expect(published.isDone, isFalse);
+      };
+      b.failWrite = true;
+      await s.addTask(title: 'Soon', categoryId: 'tasks',
+          reminderAt: clock.add(const Duration(minutes: 1)));
+      expect(r.scheduled, isEmpty);
+      expect(s.operationError, contains('Saved locally'));
+      final id = s.tasks.firstWhere((t) => t.title == 'Soon').id;
+      expect((await db.tasks()).any((t) => t.id == id), isTrue);
+      b.failWrite = false;
+      r.failSchedule = true;
+      await s.checkNativeChanges();
+      expect(r.scheduled, isEmpty);
+      r.failSchedule = false;
+      await s.checkNativeChanges();
+      expect(r.scheduled, [id]);
+      await s.checkNativeChanges();
+      expect(r.scheduled, [id]);
+    });
+
+    test('startup prunes acknowledged receipts, not pending native actions', () async {
+      final db = PlannerDb(path: inMemoryDatabasePath);
+      final b = JournalBridge();
+      final first = make(b, db);
+      await first.init();
+      await db.setMeta('nativeAction_retired', '1');
+      await db.setMeta('nativeAction_pending', '1');
+      await db.setMeta('nativeActionXunrelated', 'keep');
+      b.actions.add(done('pending', 't_seed_3', true));
+      b.failAck = true;
+      final restarted = make(b, db);
+      await restarted.init();
+      expect(await db.getMeta('nativeAction_retired'), isNull);
+      expect(await db.getMeta('nativeAction_pending'), '1');
+      expect(await db.getMeta('nativeActionXunrelated'), 'keep');
+      expect(task(restarted, 't_seed_3').isDone, isFalse);
+      expect(b.actions, hasLength(1));
+    });
+
+    test('queued reorders use displayed IDs after an earlier deletion', () async {
+      final s = make(FakeBridge(), PlannerDb(path: inMemoryDatabasePath));
+      await s.init();
+      await s.addCategory('First custom');
+      await s.addCategory('Second custom');
+      final first = s.categories[3].id;
+      final second = s.categories[4].id;
+      final delete = s.deleteCategory(first);
+      final reorder = s.reorderCategories(4, 0);
+      await Future.wait([delete, reorder]);
+      expect(s.categories.first.id, second);
+      expect(s.categories.any((c) => c.id == first), isFalse);
+      expect(s.categories.map((c) => c.sortOrder), [0, 1, 2, 3]);
+      await s.reorderCategories(99, 0);
+      expect(s.categories.first.id, second);
+    });
+
+    test('disposed store does not notify after a queued write completes', () async {
+      final b = GateBridge();
+      final s = make(b, PlannerDb(path: inMemoryDatabasePath));
+      await s.init();
+      final gate = Completer<void>();
+      b.gate = gate;
+      final save = s.addTask(title: 'Persist even on disposal', categoryId: 'tasks');
+      await b.parked.future;
+      s.dispose();
+      gate.completeError(StateError('late snapshot failure'));
+      await save;
+      await s.flush();
+      // A late lifecycle callback must not start new work.
+      await s.onResume();
+    });
 
     test('foreground sync drains native actions without a lifecycle transition', () async {
       final b = JournalBridge();
