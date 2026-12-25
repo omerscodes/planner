@@ -1,0 +1,7 @@
+First release of Planner for Android.
+
+• Organize important, daily and custom task lists.
+• Add priorities, tags, due dates and reminders.
+• Check off tasks with a home-screen widget and optional lock-screen card.
+• Customize themes, accents and recurring list resets.
+• Work offline without an account or advertising.

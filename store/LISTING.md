@@ -1,41 +1,32 @@
-# Store listing (Google Play / App Store)
+# Planner — Google Play listing
 
-**Name:** Planner
+**Status:** English (US) launch materials prepared for the Android 1.0.0 candidate. Owner has deferred the public support email and business/brand name. Owner approval of public identity, name, pricing and legal/privacy fields is required before publication.
 
-**Short description (80 characters max):**
-Tasks you can check off from your Home Screen and Lock Screen.
+| Play field | Proposed value |
+|---|---|
+| App name | Planner: Tasks & Widgets |
+| Short description | Check off tasks from your home screen and supported Android lock screens. |
+| Default language | English (United States), en-US |
+| App type | App |
+| Category | Productivity |
+| Suggested tags | Choose the closest available productivity, task management, and organization tags offered by Play Console. Do not invent tags. |
+| Pricing | Free proposed (no billing or ads in current code); owner to confirm |
+| Support email | **OWNER TO PROVIDE PUBLIC CONTACT** |
+| Privacy-policy URL | **OWNER TO PUBLISH REVIEWED PUBLIC POLICY** |
+| Website / phone | Optional; enter only if accurate |
 
-**Full description:**
-Planner is a fast, offline daily task manager built around one idea: your tasks are always in sight, and one tap completes them.
+## Copy-and-paste files
 
-- Check off tasks from the app, a Home Screen widget, or a lock-screen notification on supported Android devices. Your device's security and notification settings may require unlocking or expanding the notification.
-- Important Tasks, Daily Tasks and Tasks, plus your own categories. Collapse, rename and reorder them.
-- Daily Tasks reset at the hour you choose (default 6:00 AM). Unfinished tasks are kept, never deleted.
-- Add a due date, a reminder, a tag and a priority to any task. Overdue dates show in red.
-- Make it yours: pick an accent colour, rename the app and every list, choose icons and colours per list, and set a different daily reset hour for each list.
-- Light and dark themes, or follow your phone.
-- Works fully offline. No account, no ads, no tracking.
+- [App name](google-play/app-name.txt)
+- [Short description](google-play/short-description.txt)
+- [Full description](google-play/full-description.txt)
+- [Release notes](google-play/release-notes.txt)
+- [Review instructions](google-play/reviewer-instructions.txt)
 
-**Category:** Productivity
+## Graphics and declarations
 
-**Keywords (App Store):** tasks, to-do, planner, checklist, widget, lock screen, reminders, daily, habits
+See the [Google Play materials index](google-play/README.md) for the 512px icon, 1024×500 feature graphic, phone screenshots in order, descriptions for assistive technology, provenance and submission steps.
 
-**Screenshots, in this order, with captions:**
-1. `1_main_app.png`: "All your tasks in one calm list"
-2. `2_edit_task.png`: "Dates, reminders and tags in two taps"
-3. `3_lock_screens.png`: "Check things off from the Lock Screen"
-4. `4_home_widget.png`: "Your plan on the Home Screen"
-(Replace these with real device screenshots before submitting.)
+The proposed title preserves the existing Planner brand and distinguishes the functionality. It is not a trademark clearance or package-name reservation. Confirm the legal brand/title and package ID in Play Console. Do not imply that every Android device supports unattended lock-screen actions or exact reminder delivery.
 
-**What's new (first release):** First release.
-
-**Content rating notes:** No user-generated content, no ads, no purchases, no data collected. Complete the Play content rating and target-audience questionnaires before release.
-
-**Permissions to explain in the store form:**
-- Notifications: reminders and the Lock Screen card.
-- Boot completed (Android): restores reminders and the Lock Screen card after a restart.
-
-**Legal lines for the store forms**
-- Copyright: © 2026 the Planner authors (use your legal name or company).
-- Platform names: write "iPhone", "iOS", "Android" and "Google Play" as the owners spell them, and don't suggest Apple or Google endorse the app.
-- Check that the app name "Planner" isn't already taken or too close to another app's name; add a distinguishing word if it is.
+Sources: [Google Play app details](https://support.google.com/googleplay/android-developer/answer/9859152), [Google Play preview assets](https://support.google.com/googleplay/android-developer/answer/9866151). Requirements reviewed 25 December 2026.

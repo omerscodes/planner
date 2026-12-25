@@ -1,0 +1,42 @@
+name: Google Play Store materials
+
+on:
+  push:
+    paths:
+      - 'store/**'
+      - '.github/workflows/google-play-materials.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Validate graphic and listing formats
+        run: python3 store/google-play/validate_assets.py
+      - name: Prepare downloadable store materials only
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/planner-google-play-materials"
+          mkdir -p "$stage"/{store,docs}
+          cp -R store/. "$stage/store/"
+          cp docs/android-device-test.md docs/GOOGLE_PLAY_RELEASE.md "$stage/docs/"
+          cat > "$stage/START-HERE.txt" <<'NOTE'
+          Planner Google Play Store materials — English (US).
+          Start with store/google-play/README.md.
+          Upload graphics from store/google-play/graphics/ and phone-screenshots/.
+          Copy listing text from store/google-play/*.txt.
+          Owner must approve identity, contact, name, pricing, privacy policy, testing and app content forms.
+          No signed application or upload credentials are included. This workflow does not publish an app.
+          NOTE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: planner-google-play-materials
+          path: ${{ runner.temp }}/planner-google-play-materials
+          if-no-files-found: error

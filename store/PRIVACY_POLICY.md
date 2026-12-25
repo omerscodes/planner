@@ -1,19 +1,41 @@
 # Privacy policy for Planner (Android)
 
-**Draft — replace the contact address and publish the final policy before submitting to Google Play.**
+**DRAFT — do not publish until the legal developer identity and public support email are completed and approved.**
 
-Last updated: December 2026
+Last updated: 25 December 2026.
 
-Planner is designed to work offline. Planner does not collect, transmit or share your personal data.
+Planner is an offline task planner. This policy describes the Android application and is provided by **[DEVELOPER NAME — OWNER TO CONFIRM]**.
 
-- **Local data.** Your tasks, categories, dates, reminders and settings are stored in the app's private device storage, including a local task snapshot and local recovery data. No account is required.
-- **No advertising or analytics.** The Android release is designed without ads, tracking SDKs or network permissions.
-- **Widgets and notifications.** If enabled, your home-screen widget and lock-screen notifications display task information using Android's system UI. People with access to your device may see task content, depending on your device and privacy settings. Disable the card or enable Hide task titles to replace task, custom list and app labels on Android widgets and the lock-screen card, and use generic reminder text. Task counts and completion status remain visible. Anyone who can use a visible checkbox can change completion status without unlocking. Android or third-party notification readers, launchers, screenshots and notification history may retain previously displayed content.
-- **Reminders.** Reminders are scheduled on your device; they do not use a server.
-- **Backup and deletion.** Planner excludes its private data from Android's automatic backup and device-transfer rules. Clearing app storage or uninstalling destroys local task and recovery data; Planner does not keep a cloud copy. Local recovery copies may temporarily retain earlier task versions; deleting an individual task does not securely erase every historical copy. Android device behavior may vary by manufacturer.
-- **Children.** Planner does not collect personal data from anyone, including children.
-- **Updates.** If data practices change, this policy will be updated before the new practices take effect.
+## Information stored on your device
 
-**Contact:** ADD YOUR EMAIL ADDRESS HERE BEFORE PUBLISHING.
+Your tasks, categories, due dates, priorities, tags, reminder times and settings are stored locally in Planner's private device storage, including database snapshots and local recovery data. No account is required.
 
-This notice describes the Android app. Any future iOS, account, sharing, advertising or cloud features require a fresh privacy review.
+## Collection and sharing
+
+The Android release does not transmit or share personal data with the developer or an external service. No advertising, analytics, remote crash reporting or internet permission is included in this release.
+
+Android's launcher and notification system may show your task information when you enable the widget, reminders or lock-screen card. Depending on your settings, other people who can see your device may see task content. Enable **Hide task titles** to replace task, custom list and app labels in Planner's Android widget and lock-screen card and use generic reminder text. Task counts and completion status remain visible. You can disable the lock-screen card or remove the widget. Anyone who can use an exposed checkbox may change completion status; Android security settings may require unlocking. Notification history, screenshots and user-authorized notification readers or launchers may retain previously displayed content. Planner does not control those services.
+
+## Reminders
+
+Reminders are scheduled locally on your device. They do not use a remote server. Android may delay or restrict notifications according to permission and battery settings.
+
+## Retention and deletion
+
+Data remains on your device until you remove it. Planner excludes its private data from Android automatic backup and device-transfer rules; it has no cloud copy. You may delete individual tasks in Planner. Local recovery data can temporarily retain earlier task versions, so an individual deletion is not secure erasure of every prior copy. To delete all Planner data including local recovery copies, clear Planner's app storage in Android Settings or uninstall it. This action is permanent for the app's local data. Device and system-history behavior may vary by manufacturer.
+
+## Children
+
+Planner does not collect personal data through the Android app from anyone, including children. The app is a general productivity tool.
+
+## Changes to this policy
+
+If Planner's data practices change, this policy and applicable Google Play declarations will be updated. This policy applies to the Android release described above.
+
+## Contact
+
+Developer: **[DEVELOPER NAME — OWNER TO CONFIRM]**
+
+Privacy and support: **ADD YOUR EMAIL ADDRESS HERE BEFORE PUBLISHING.**
+
+If you contact support, avoid sending sensitive task content. Communications you choose to send outside the app are separate from local app processing; the developer must confirm the handling of support messages before publishing.
