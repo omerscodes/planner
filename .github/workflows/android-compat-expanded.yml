@@ -60,7 +60,7 @@ jobs:
             git diff --no-renames --name-only "$sha" HEAD > "$RUNNER_TEMP/provenance/$kind-source-diff.txt"
             while IFS= read -r path; do
               case "$path" in
-                ''|docs/*|.github/workflows/android-compat-expanded.yml|.github/workflows/android-release-16kb-recheck.yml|tool/android_compat_matrix.sh|tool/android_release_runtime.py|tool/test_android_release_runtime.py) ;;
+                ''|docs/*|.github/workflows/android-compat-expanded.yml|.github/workflows/android-release-16kb-recheck.yml|tool/android_compat_matrix.sh|tool/android_compat_test.sh|tool/android_release_runtime.py|tool/test_android_release_runtime.py) ;;
                 *) echo "APK source differs: $path (run $run)"; exit 1 ;;
               esac
             done < "$RUNNER_TEMP/provenance/$kind-source-diff.txt"
@@ -149,7 +149,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Release task persistence, debug runtime and 19 native tests
+      - name: Release task persistence, debug runtime and full native suite
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: ${{ matrix.api }}

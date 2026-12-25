@@ -7,6 +7,7 @@ import android.util.Log
 import android.view.View
 import android.widget.FrameLayout
 import org.json.JSONArray
+import org.json.JSONObject
 
 /** QA debug source set ONLY. Protected by android.permission.DUMP in the
  * generated debug manifest. Never ship or merge into the main manifest.
@@ -14,6 +15,23 @@ import org.json.JSONArray
  * while exercising production RemoteViews, PendingIntents and AlarmManager.
  */
 class StressQaReceiver : BroadcastReceiver() {
+    private fun stageReminder(context: Context, id: String, at: Long, title: String) {
+        // This debug-only fixture installs a short, native-only alarm without
+        // opening Flutter (which would drain the pending stress journal). The
+        // real seed tasks have hasReminder=false; the production scheduler
+        // now correctly rejects alarms for explicitly unscheduled tasks.
+        // Republish the RAW snapshot, not the overlay from load(), so pending
+        // completion/reset actions remain independently replayable.
+        val raw = JSONObject(requireNotNull(PlannerStorage.readSnapshot(context)))
+        val tasks = raw.getJSONArray("tasks")
+        val task = (0 until tasks.length()).map { tasks.getJSONObject(it) }
+            .single { it.getString("id") == id }
+        check(!task.getBoolean("isDone"))
+        task.put("hasReminder", true)
+        PlannerStorage.publish(context, raw.toString())
+        ReminderScheduler.schedule(context, id, at, title)
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != "com.planner.app.qa.STRESS") return
         try {
@@ -32,9 +50,9 @@ class StressQaReceiver : BroadcastReceiver() {
                     repeat(11) { check(widget.findViewById<View>(R.id.chk1).performClick()) }
                     repeat(9) { check(lock.findViewById<View>(R.id.lchk2).performClick()) }
                 }
-                "reboot-alarm" -> ReminderScheduler.schedule(context, "t_seed_7",
+                "reboot-alarm" -> stageReminder(context, "t_seed_7",
                     System.currentTimeMillis() + 600000, "Boot recovery QA")
-                "idle-alarm" -> ReminderScheduler.schedule(context, "t_seed_8",
+                "idle-alarm" -> stageReminder(context, "t_seed_8",
                     System.currentTimeMillis() + 25000, "Idle delivery QA")
                 else -> error("Invalid QA stage")
             }

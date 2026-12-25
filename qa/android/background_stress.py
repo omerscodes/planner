@@ -213,6 +213,8 @@ class Stress:
 
     def reboot(self):
         old_boot = adb("shell", "cat", "/proc/sys/kernel/random/boot_id").stdout.strip()
+        require(any(t["id"] == "t_seed_7" and t.get("hasReminder") is True
+                    for t in self.shared()["tasks"]), "Boot fixture is not a scheduled task")
         old_record = self.reminder("t_seed_7")
         require(old_record and old_record.get("armed"), "Future reminder not armed")
         self.file("pre-reboot-alarm.txt", "shell", "dumpsys", "alarm")
@@ -251,6 +253,8 @@ class Stress:
         wait_until(lambda: adb("shell", "cmd", "deviceidle", "get", "deep").stdout.strip() == b"IDLE",
                    "device deep Doze", 25)
         self.file("doze-state.txt", "shell", "dumpsys", "deviceidle")
+        require(any(t["id"] == "t_seed_8" and t.get("hasReminder") is True
+                    for t in self.shared()["tasks"]), "Doze fixture is not a scheduled task")
         due = self.reminder("t_seed_8")
         require(due and due.get("armed"), "Idle reminder not armed")
         # The scheduler uses inexact alarms: Doze may defer delivery. It must

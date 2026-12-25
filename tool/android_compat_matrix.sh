@@ -22,10 +22,8 @@ if adb shell pm list packages com.planner.app | tr -d '\r' | grep -Fxq 'package:
 else
   bash tool/android_compat_test.sh "$debug" "$native" "$out/debug-native" || native_rc=$?
 fi
-# Prevent an empty or partial instrumentation suite from being counted as green.
-if ! grep -Eq '^OK \(19 tests\)[[:space:]]*$' "$out/debug-native/native-tests.txt"; then
-  native_rc=1
-fi
+# android_compat_test.sh now enforces the exact source-derived native test count.
+# Its exit status is retained above (including partial/empty suite failures).
 printf '{"api":%s,"pageSize":%s,"releaseExit":%s,"debugNativeExit":%s}\n' "$api" "$page" "$release_rc" "$native_rc" > "$out/summary.json"
 cat "$out/summary.json"
 [[ "$release_rc" == 0 && "$native_rc" == 0 ]]

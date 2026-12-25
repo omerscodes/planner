@@ -27,7 +27,7 @@ Build 1.0.0+3 adds two-phase reminder registration and recovery for interrupted 
 | W03 | Create >7 visible rows; page up/down at boundaries; test collapsed lists | No blank or unreachable pages; arrows and titles clear. |
 | L01 | App profile/settings → Lock Screen card → Allow notifications; lock phone | Card appears if system permits lock-screen notifications. Expand if needed. |
 | L02 | Check an item and press Next on lock screen, then unlock and open app | If OS permits locked interactions, action persists once; otherwise device may require unlock. |
-| L03 | Turn on Hide task titles; check widget, expanded card, and reminder | Generic task labels; verify list names/custom app title are still visible as intended. |
+| L03 | Turn on Hide task titles; check widget, expanded card, and reminder | Generic task labels and redacted custom list/app titles; no private titles appear. |
 | L04 | Block Planner notifications in system settings, reopen diagnostics, then re-enable and return | Diagnostics shows blocked status; card reappears after allowing and reopening. |
 | R01 | Schedule sample reminder 5–10 min ahead and leave app | One notification around due time; inexact scheduling can be delayed by Android. |
 | R02 | Edit reminder to later time, or delete/complete task before due; keep screen off | No obsolete notification; current reminder only. |

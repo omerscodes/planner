@@ -40,4 +40,13 @@ adb uninstall com.planner.app
 adb install "$native_apks/target.apk"
 adb install "$native_apks/test.apk"
 adb shell am instrument -w -r com.planner.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/native-tests.txt"
-grep -Eq 'OK \([0-9]+ tests?\)' "$out/native-tests.txt"
+# Match the exact current source suite, not an obsolete count or a partial
+# green run. Instrumentation can return host exit zero after device-side errors.
+source_root=$(cd "$(dirname "$0")/.." && pwd)
+expected=$(grep -RhE '^[[:space:]]*@Test([[:space:]]|$)' "$source_root/android/app/src/androidTest/kotlin" | wc -l)
+[[ "$expected" -gt 0 ]]
+grep -Eq "^OK \(${expected} tests?\)[[:space:]]*$" "$out/native-tests.txt"
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "$out/native-tests.txt"; then
+  echo 'Native instrumentation did not complete successfully' >&2
+  exit 1
+fi
