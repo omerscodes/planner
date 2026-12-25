@@ -1,5 +1,9 @@
 name: Android expanded compatibility
 on:
+  # One-time final audit matrix; restore manual dispatch afterward.
+  push:
+    branches: [feature/android-phase3-device-qa]
+    paths: ['.github/workflows/android-compat-expanded.yml']
   workflow_dispatch:
     inputs:
       debug_run_id:
@@ -31,8 +35,8 @@ jobs:
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
-          DEBUG_RUN: ${{ inputs.debug_run_id }}
-          RELEASE_RUN: ${{ inputs.release_run_id }}
+          DEBUG_RUN: ${{ inputs.debug_run_id || '51847573958' }}
+          RELEASE_RUN: ${{ inputs.release_run_id || '51847573994' }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/provenance"
@@ -46,9 +50,19 @@ jobs:
             fi
             [[ "$run" =~ ^[0-9]+$ ]]
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > "$RUNNER_TEMP/provenance/$kind-run.json"
-            sha=$(jq -er --arg workflow "$workflow" 'select(.status == "completed" and .path == $workflow) | .head_sha' "$RUNNER_TEMP/provenance/$kind-run.json")
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" |
-              jq -e --arg job "$job" 'any(.jobs[]; .name == $job and .conclusion == "success")'
+            sha=$(jq -er --arg workflow "$workflow" 'select(.path == $workflow) | .head_sha' "$RUNNER_TEMP/provenance/$kind-run.json")
+            # Only the artifact-producing Android job must be complete. The
+            # unrelated macOS job may remain queued; never reuse failed builds.
+            for attempt in $(seq 1 45); do
+              state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" |
+                jq -r --arg job "$job" '[.jobs[] | select(.name == $job)][0].conclusion // "pending"')
+              [[ "$state" == success ]] && break
+              if [[ "$state" == failure || "$state" == cancelled || "$state" == skipped ]]; then
+                echo "Artifact-producing job $job did not pass: $state"; exit 1
+              fi
+              sleep 10
+            done
+            [[ "$state" == success ]]
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" > "$RUNNER_TEMP/provenance/$kind-artifacts.json"
             for name in "${names[@]}"; do
               jq -e --arg name "$name" 'any(.artifacts[]; .name == $name and .expired == false)' "$RUNNER_TEMP/provenance/$kind-artifacts.json"
