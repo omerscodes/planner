@@ -67,7 +67,8 @@ def right_icon(root, top):
     # the historical APK used by the in-place upgrade test.
     action = "Settings" if top else "Add task"
     named = next((n for n in root.iter("node") if label(n) == action
-                  and n.get("clickable") == "true"), None)
+                  and n.get("clickable") == "true"
+                  and bounds(n)[2] > bounds(n)[0] and bounds(n)[3] > bounds(n)[1]), None)
     if named is not None: return named
     width = max(bounds(n)[2] for n in root.iter("node"))
     nodes = []
@@ -575,6 +576,27 @@ def launcher_widget_preview(verify=False):
         shot("widget-placement-diagnostic")
         raise RuntimeError("Could not verify Planner widget on actual launcher")
 
+def open_task_editor_preview():
+    root = start_home()
+    # The fixed 1080x1920 reference profile is set by app_previews. Some
+    # Android accessibility exports initially include an empty duplicate
+    # semantic FAB node; retry after the layout is settled.
+    time.sleep(1)
+    root = hierarchy()
+    named = next((n for n in root.iter("node") if label(n) == "Add task"
+                  and n.get("clickable") == "true"
+                  and bounds(n)[2] > bounds(n)[0] and bounds(n)[3] > bounds(n)[1]), None)
+    if named is not None:
+        tap(named)
+    else:
+        # Reference phone screenshot confirms the visible FAB midpoint.
+        size = adb("shell", "wm", "size").stdout.decode()
+        if "Override size: 1080x1920" not in size:
+            raise RuntimeError("Unexpected display geometry for task editor capture")
+        adb("shell", "input", "tap", "959", "1616")
+    wait_for("Set due date", "Set reminder", "Add task")
+
+
 def app_previews():
     # Reference portrait phone resolution for Play Store preview assets.
     # Keep original UI pixels; no rendering or AI replacement of the app.
@@ -585,7 +607,7 @@ def app_previews():
     screens = [
         ("home", lambda: start_home()),
         ("settings", lambda: (tap(right_icon(start_home(), top=True)), wait_for("Settings", "Accent colour"))),
-        ("add-task", lambda: (tap(right_icon(start_home(), top=False)), wait_for("Set due date", "Set reminder", "Add task"))),
+        ("add-task", open_task_editor_preview),
         ("completed", completed_screen),
     ]
     for name, navigate in screens:
