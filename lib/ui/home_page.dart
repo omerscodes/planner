@@ -20,7 +20,7 @@ class HomePage extends StatelessWidget {
       builder: (context, _) {
         if (!store.ready) {
           if (store.initError != null) return _StartupError(store: store);
-          return const Scaffold(body: Center(child: CircularProgressIndicator()));
+          return const Scaffold(body: Center(child: CircularProgressIndicator(semanticsLabel: 'Loading Planner')));
         }
         return Scaffold(
           body: SafeArea(
@@ -33,16 +33,18 @@ class HomePage extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(store.appTitle,
-                            maxLines: 1,
+                            semanticsLabel: store.appTitle,
+                            maxLines: MediaQuery.textScalerOf(context).scale(16) > 20 ? 2 : 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                                 fontSize: 32,
                                 fontWeight: FontWeight.w800,
                                 color: t.text)),
                       ),
-                      GestureDetector(
-                        onTap: () => showSettingsSheet(context, store),
-                        child: Container(
+                      IconButton(
+                        tooltip: 'Settings',
+                        onPressed: () => showSettingsSheet(context, store),
+                        icon: Container(
                           width: 40,
                           height: 40,
                           decoration: BoxDecoration(
@@ -51,6 +53,8 @@ class HomePage extends StatelessWidget {
                               border: Border.all(color: t.border)),
                           child: Icon(Icons.person_outline, color: t.text),
                         ),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
                       ),
                     ],
                   ),
@@ -63,7 +67,7 @@ class HomePage extends StatelessWidget {
                       borderRadius: BorderRadius.circular(12),
                       child: ListTile(
                         dense: true,
-                        title: Text(store.operationError!),
+                        title: Semantics(liveRegion: true, child: Text(store.operationError!)),
                         trailing: IconButton(
                           tooltip: 'Dismiss message',
                           onPressed: store.dismissOperationError,
@@ -155,11 +159,12 @@ class _StartupError extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              Row(
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
                 children: [
                   FilledButton(
                       onPressed: store.retry, child: const Text('Try again')),
-                  const SizedBox(width: 12),
                   TextButton(
                     onPressed: () => Clipboard.setData(ClipboardData(text: text)),
                     child: const Text('Copy'),
@@ -193,18 +198,23 @@ class _AddButton extends StatelessWidget {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             gradient: LinearGradient(
-              colors: [cs.primary, Color.lerp(cs.primary, Colors.white, 0.28)!],
+              colors: [cs.primary, Color.lerp(cs.primary,
+                  cs.onPrimary == Colors.white ? Colors.black : Colors.white, 0.20)!],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
           ),
-          child: InkWell(
+          child: Semantics(
+            button: true,
+            label: 'Add task',
+            child: InkWell(
             customBorder: const CircleBorder(),
             onTap: () {
               HapticFeedback.selectionClick();
               onTap();
             },
             child: Icon(Icons.add, color: cs.onPrimary, size: 32),
+            ),
           ),
         ),
       ),
@@ -231,7 +241,10 @@ class CategoryCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
-          InkWell(
+          Semantics(
+            button: true,
+            expanded: !category.isCollapsed,
+            child: InkWell(
             onTap: () => store.toggleCollapsed(category.id),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
@@ -245,7 +258,7 @@ class CategoryCard extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text('${category.title} (${open.length})',
-                        maxLines: 1,
+                        maxLines: MediaQuery.textScalerOf(context).scale(16) > 20 ? 2 : 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             fontSize: 17,
@@ -259,6 +272,7 @@ class CategoryCard extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
             ),
           ),
           if (!category.isCollapsed)
@@ -280,33 +294,39 @@ class CategoryCard extends StatelessWidget {
 }
 
 class CheckCircle extends StatelessWidget {
-  const CheckCircle({super.key, required this.done, required this.onTap});
+  const CheckCircle({super.key, required this.done, required this.title, required this.onTap});
   final bool done;
+  final String title;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final t = PTokens.of(context);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      child: SizedBox(
-        width: 44,
-        height: 44,
-        child: Center(
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            width: 26,
-            height: 26,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: done ? t.fill : Colors.transparent,
-              border: Border.all(color: done ? t.fill : t.ring, width: 1.6),
+    return Semantics(
+      checked: done,
+      label: 'Mark ${done ? 'incomplete' : 'complete'}: $title',
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: AnimatedContainer(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero : const Duration(milliseconds: 160),
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: done ? t.fill : Colors.transparent,
+                border: Border.all(color: done ? t.fill : t.ring, width: 1.6),
+              ),
+              child: done ? Icon(Icons.check, size: 17, color: t.onFill) : null,
             ),
-            child: done ? Icon(Icons.check, size: 17, color: t.onFill) : null,
           ),
         ),
       ),
@@ -314,12 +334,11 @@ class CheckCircle extends StatelessWidget {
   }
 }
 
-Color _dueColor(Task task, Color normal) {
+bool _isOverdue(Task task) {
   final due = task.dueDate;
-  if (due == null || task.isDone) return normal;
+  if (due == null || task.isDone) return false;
   final n = DateTime.now();
-  final today = DateTime(n.year, n.month, n.day);
-  return due.toLocal().isBefore(today) ? Colors.redAccent : normal;
+  return due.toLocal().isBefore(DateTime(n.year, n.month, n.day));
 }
 
 class TaskRow extends StatelessWidget {
@@ -330,87 +349,115 @@ class TaskRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = PTokens.of(context);
+    final overdue = _isOverdue(task);
+    final dueColor = overdue ? Theme.of(context).colorScheme.error : t.subtext;
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final metadata = <Widget>[
+      if (task.isImportant)
+        Semantics(
+          label: 'Priority',
+          child: ExcludeSemantics(child: Icon(Icons.priority_high, size: 18,
+              color: accessibleAccent(Colors.orangeAccent, t))),
+        ),
+      if (task.reminderAt != null)
+        Semantics(
+          label: 'Reminder: ${fmtTime(task.reminderAt!)}',
+          excludeSemantics: true,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.schedule, size: 15, color: t.subtext),
+              const SizedBox(width: 3),
+              Text(fmtTime(task.reminderAt!), style: TextStyle(fontSize: 11, color: t.subtext)),
+            ],
+          ),
+        ),
+      if (task.dueDate != null)
+        Semantics(
+          label: '${overdue ? 'Overdue' : 'Due date'}: ${fmtDate(task.dueDate!)}',
+          excludeSemantics: true,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.calendar_today_outlined, size: 14, color: dueColor),
+              const SizedBox(width: 3),
+              Text(fmtDate(task.dueDate!), style: TextStyle(fontSize: 11, color: dueColor)),
+            ],
+          ),
+        ),
+      if (task.tagLabel != null)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10), border: Border.all(color: t.border),
+          ),
+          child: Text(task.tagLabel!, style: TextStyle(fontSize: 11, color: t.subtext),
+              maxLines: 2, overflow: TextOverflow.ellipsis),
+        ),
+    ];
+
+    final title = Semantics(
+      button: true,
+      label: 'Edit task: ${task.title}',
+      customSemanticsActions: {
+        const CustomSemanticsAction(label: 'Delete task'):
+            () => deleteWithUndo(context, store, task.id),
+      },
+      child: InkWell(
+        onTap: () => showEditTaskSheet(context, store, task),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: ExcludeSemantics(
+                child: Text(task.title,
+                    maxLines: scale > 1.25 ? null : 2,
+                    overflow: scale > 1.25 ? null : TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 16, color: task.isDone ? t.subtext : t.text,
+                        decoration: task.isDone ? TextDecoration.lineThrough : null)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
     return Dismissible(
       key: ValueKey('task_${task.id}'),
       direction: DismissDirection.endToStart,
       background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        color: Colors.red.withAlpha(217),
-        child: const Icon(Icons.delete_outline, color: Colors.white),
+        alignment: AlignmentDirectional.centerEnd,
+        padding: const EdgeInsetsDirectional.only(end: 20),
+        color: Theme.of(context).colorScheme.error,
+        child: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.onError),
       ),
       onDismissed: (_) => deleteWithUndo(context, store, task.id),
       child: Padding(
-        padding: const EdgeInsets.only(left: 6, right: 14),
+        padding: const EdgeInsetsDirectional.only(start: 6, end: 14),
         child: Row(
           children: [
-            CheckCircle(done: task.isDone, onTap: () => store.toggleTask(task.id)),
+            CheckCircle(done: task.isDone, title: task.title, onTap: () => store.toggleTask(task.id)),
             const SizedBox(width: 4),
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => showEditTaskSheet(context, store, task),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Text(
-                    task.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 16,
-                      color: task.isDone ? t.subtext : t.text,
-                      decoration:
-                          task.isDone ? TextDecoration.lineThrough : null,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            if (task.isImportant)
-              const Icon(Icons.priority_high, size: 18, color: Colors.orangeAccent),
-            if (task.reminderAt != null)
-              Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.schedule, size: 15, color: t.subtext),
-                    const SizedBox(width: 3),
-                    Text(fmtTime(task.reminderAt!),
-                        style: TextStyle(fontSize: 11, color: t.subtext)),
-                  ],
-                ),
-              ),
-            if (task.dueDate != null)
-              Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.calendar_today_outlined,
-                        size: 14, color: _dueColor(task, t.subtext)),
-                    const SizedBox(width: 3),
-                    Text(fmtDate(task.dueDate!),
-                        style: TextStyle(
-                            fontSize: 11, color: _dueColor(task, t.subtext))),
-                  ],
-                ),
-              ),
-            if (task.tagLabel != null)
-              Padding(
-                padding: const EdgeInsets.only(left: 6),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: t.border),
-                  ),
-                  child: Text(task.tagLabel!,
-                      style: TextStyle(fontSize: 11, color: t.subtext)),
-                ),
-              ),
+            Expanded(child: LayoutBuilder(builder: (context, constraints) {
+              // Put auxiliary fields on a second, wrapping line when narrow,
+              // at large text sizes, or when several indicators would crush the title.
+              final stack = scale > 1.25 || constraints.maxWidth < 200 ||
+                  metadata.length > 2 || (task.tagLabel?.length ?? 0) > 10;
+              return stack && metadata.isNotEmpty
+                  ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      title,
+                      Padding(padding: const EdgeInsets.only(bottom: 8),
+                        child: Wrap(spacing: 8, runSpacing: 4, children: metadata)),
+                    ])
+                  : Row(children: [
+                      Expanded(child: title),
+                      if (metadata.isNotEmpty) const SizedBox(width: 8),
+                      for (final item in metadata)
+                        Padding(padding: const EdgeInsetsDirectional.only(start: 5), child: item),
+                    ]);
+            })),
           ],
         ),
       ),

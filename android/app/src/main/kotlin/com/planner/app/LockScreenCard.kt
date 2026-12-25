@@ -23,7 +23,11 @@ import org.json.JSONObject
 
 /** Persistent, lock-screen-visible task card (ongoing notification, VISIBILITY_PUBLIC, IMPORTANCE_LOW). */
 object LockScreenCard {
-    const val PAGE_SIZE = 5
+    const val PAGE_SIZE = 3
+    // Android restricts expanded custom notifications to a compact height.
+    // Use fewer rows at larger text scales rather than clipping controls.
+    fun pageSize(ctx: Context): Int =
+        if (ctx.resources.configuration.fontScale > 1.3f) 2 else PAGE_SIZE
     const val CHANNEL_ID = "planner_lock_card"
     const val NOTIF_ID = 4201
     private const val PREFS = "planner_lock"
@@ -90,13 +94,13 @@ object LockScreenCard {
     /** Used by the posted notification and the emulator's real RemoteViews inflation. */
     fun buildExpandedViews(ctx: Context, state: JSONObject?,
                            rows: List<WidgetRow> = state?.let { PlannerStorage.rows(it) } ?: emptyList()): RemoteViews {
-        val pages = PlannerStorage.pages(rows, PAGE_SIZE)
+        val pages = PlannerStorage.pages(rows, pageSize(ctx))
         val count = pages.size
         val page = (state?.optInt("currentPage", 0) ?: 0).coerceIn(0, count - 1)
         val slice = pages[page]
         val big = RemoteViews(ctx.packageName, R.layout.lock_planner)
 
-        for (i in 0 until PAGE_SIZE) {
+        for (i in ROW.indices) {
             val row = slice.getOrNull(i)
             if (row == null) {
                 big.setOnClickPendingIntent(ROW[i], null)
@@ -137,7 +141,8 @@ object LockScreenCard {
                 big.setOnClickPendingIntent(ROW[i], pending)
                 big.setOnClickPendingIntent(CHK[i], pending)
                 big.setOnClickPendingIntent(TXT[i], pending)
-                big.setContentDescription(CHK[i], if (row.done) "Mark task incomplete" else "Mark task complete")
+                big.setContentDescription(CHK[i],
+                    "${if (row.done) "Mark incomplete" else "Mark complete"}: ${row.title}, row ${i + 1}")
             }
         }
 
@@ -151,10 +156,12 @@ object LockScreenCard {
 
         big.setTextViewText(R.id.ltitle, PlannerStorage.title(state))
         big.setTextViewText(R.id.lpage, "${page + 1}/$count")
+        big.setContentDescription(R.id.lpage, "Page ${page + 1} of $count")
+        big.setContentDescription(R.id.lnext, "Next page, page ${page + 1} of $count")
+        big.setContentDescription(R.id.lmanage, "Manage tasks in Planner")
         big.setOnClickPendingIntent(R.id.lnext, broadcast(ctx, PlannerActionReceiver.ACTION_LOCK_NEXT, "next"))
         openApp(ctx)?.let {
             big.setOnClickPendingIntent(R.id.lmanage, it)
-            big.setOnClickPendingIntent(R.id.ltitle, it)
         }
 
         return big

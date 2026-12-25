@@ -35,6 +35,14 @@ class RuntimeSelectorsTest(unittest.TestCase):
     def test_task_specific_checkbox(self):
         self.assertEqual(bounds(checkbox_for(fixture(), TASK)), (23, 158, 67, 202))
 
+    def test_accessibility_named_checkbox(self):
+        root = fixture()
+        node = root.find(".//node[@content-desc='']")
+        node.set("content-desc", "Mark complete: " + TASK)
+        root.find(f".//node[@content-desc='{TASK}']").set("content-desc", "Edit task: " + TASK)
+        self.assertIs(checkbox_for(root, TASK), node)
+        self.assertIsNotNone(find_label(root, TASK))
+
     def test_cannot_match_system_ui_instead_of_app(self):
         self.assertIsNone(find_label(fixture(), "Completed Tasks (1)", clickable=True))
         self.assertIsNotNone(find_label(fixture(), "Completed Tasks (0)", clickable=True))

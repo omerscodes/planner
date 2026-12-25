@@ -63,8 +63,12 @@ def tap_text(root, text):
     tap(node)
 
 def right_icon(root, top):
-    # Existing app icons have empty semantics labels. Locate clickable,
-    # compact right-hand rectangles rather than hard-coding a resolution.
+    # Current builds expose named actions; keep geometric fallback for
+    # the historical APK used by the in-place upgrade test.
+    action = "Settings" if top else "Add task"
+    named = next((n for n in root.iter("node") if label(n) == action
+                  and n.get("clickable") == "true"), None)
+    if named is not None: return named
     width = max(bounds(n)[2] for n in root.iter("node"))
     nodes = []
     for n in root.iter("node"):
@@ -85,16 +89,8 @@ def shot(name):
 
 def completed_screen():
     root = start_home()
-    task = next(n for n in root.iter("node") if "Submit project proposal" in label(n))
-    x1,y1,x2,y2 = bounds(task)
-    candidates = []
-    for n in root.iter("node"):
-        a,b,c,d = bounds(n)
-        if n.get("clickable") == "true" and not label(n) and 0 < c <= x1 and b < d and y1 <= (b+d)/2 <= y2:
-            candidates.append(n)
-    if not candidates:
-        raise RuntimeError("Could not locate sample task's checkbox")
-    tap(max(candidates, key=lambda n: bounds(n)[2]))
+    from android_release_runtime import checkbox_for
+    tap(checkbox_for(root, "Submit project proposal"))
     root = wait_for("Completed Tasks (1)")
     tap_text(root, "Completed Tasks")
     wait_for("Submit project proposal", "Clear non-recurring")
@@ -268,7 +264,7 @@ def lock_preview(verify=False):
         shot("notification-expanded")
         if verify:
             # Real SystemUI notification, not an injected broadcast.
-            a = tap_action(root, "ltxt1", "done", "t_seed_1")
+            a = tap_action(root, "lchk1", "done", "t_seed_1")
             if a.get("done") is not True:
                 raise RuntimeError("First lock-card check did not complete task")
             root = expand_card(systemui_root("Planner"))
@@ -277,7 +273,7 @@ def lock_preview(verify=False):
                 raise RuntimeError("Second lock-card check did not undo task")
             root = expand_card(systemui_root("Planner"))
             tap_action(root, "lnext", "page")
-            (OUT/"shade-actions.txt").write_text("Real notification text/check/page taps persisted.\n")
+            (OUT/"shade-actions.txt").write_text("Real notification accessible check/page taps persisted.\n")
     except Exception as e:
         (OUT/"notification-expanded-error.txt").write_text(str(e))
         if verify:
@@ -320,7 +316,7 @@ def lock_preview(verify=False):
                 before_lock = adb("shell","dumpsys","trust").stdout.decode()
                 if "deviceLocked=1" not in before_lock:
                     raise RuntimeError("Secure keyguard was not active")
-                a = tap_action(root, "ltxt1", "done", "t_seed_1", required=False)
+                a = tap_action(root, "lchk1", "done", "t_seed_1", required=False)
                 after_lock = adb("shell","dumpsys","trust").stdout.decode()
                 status = ("persisted-while-locked" if a and "deviceLocked=1" in after_lock
                           else "OS-blocked-or-unlock-required")
@@ -484,7 +480,7 @@ def launcher_widget_preview(verify=False):
                     shot("home-screen-widget")
                     if verify:
                         kill_background_process()
-                        a = tap_action(root, "txt1", "done", "t_seed_1")
+                        a = tap_action(root, "chk1", "done", "t_seed_1")
                         if a.get("done") is not True:
                             raise RuntimeError("Widget task not completed")
                         # Open the app only AFTER the widget action is durable.
@@ -502,7 +498,7 @@ def launcher_widget_preview(verify=False):
                         tap_action(root,"btn_down","page")
                         root = hierarchy()
                         tap_action(root,"btn_up","page")
-                        (OUT/"launcher-actions.txt").write_text("Real launcher check, text and paging taps persisted.\n")
+                        (OUT/"launcher-actions.txt").write_text("Real launcher accessible check and paging taps persisted.\n")
                     return True
             except (subprocess.CalledProcessError, ET.ParseError):
                 pass
@@ -583,7 +579,7 @@ def app_previews():
     screens = [
         ("home", lambda: start_home()),
         ("settings", lambda: (tap(right_icon(start_home(), top=True)), wait_for("Settings", "Accent colour"))),
-        ("add-task", lambda: (tap(right_icon(start_home(), top=False)), wait_for("New task", "Tag (optional)"))),
+        ("add-task", lambda: (tap(right_icon(start_home(), top=False)), wait_for("Task title", "Tag (optional)"))),
         ("completed", completed_screen),
     ]
     for name, navigate in screens:

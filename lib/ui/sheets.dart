@@ -21,6 +21,7 @@ Future<String?> promptText(BuildContext context,
       content: TextField(
         controller: c,
         autofocus: true,
+        decoration: InputDecoration(labelText: title),
         maxLength: 40,
         textCapitalization: TextCapitalization.sentences,
         onSubmitted: (v) => Navigator.pop(ctx, v),
@@ -191,6 +192,8 @@ class _TaskSheetState extends State<_TaskSheet> {
             onSubmitted: (_) => _submit(),
             style: TextStyle(fontSize: 18, color: t.text),
             decoration: InputDecoration(
+              labelText: 'Task title',
+              floatingLabelBehavior: FloatingLabelBehavior.auto,
               hintText: editing ? 'Task' : widget.store.newTaskHint,
               hintStyle: TextStyle(color: t.subtext),
               border: InputBorder.none,
@@ -203,7 +206,7 @@ class _TaskSheetState extends State<_TaskSheet> {
             style: TextStyle(fontSize: 14, color: t.text),
             decoration: InputDecoration(
               prefixIcon: Icon(Icons.sell_outlined, size: 18, color: t.subtext),
-              hintText: 'Tag (optional)',
+              labelText: 'Tag (optional)',
               hintStyle: TextStyle(color: t.subtext),
               border: InputBorder.none,
               counterText: '',
@@ -235,7 +238,10 @@ class _TaskSheetState extends State<_TaskSheet> {
               ),
               InputChip(
                 avatar: const Icon(Icons.calendar_today_outlined, size: 16),
-                label: Text(_due == null ? 'Date' : fmtDate(_due!)),
+                label: Text(_due == null ? 'Date' : fmtDate(_due!),
+                    semanticsLabel: _due == null ? 'Set due date' : 'Due date: ${fmtDate(_due!)}'),
+                tooltip: 'Set due date',
+                deleteButtonTooltipMessage: 'Remove due date',
                 selected: _due != null,
                 onPressed: _pickDue,
                 onDeleted: _due == null ? null : () => setState(() => _due = null),
@@ -244,7 +250,11 @@ class _TaskSheetState extends State<_TaskSheet> {
                 avatar: const Icon(Icons.schedule, size: 16),
                 label: Text(_rem == null
                     ? 'Reminder'
-                    : '${fmtDate(_rem!)}, ${fmtTime(_rem!)}'),
+                    : '${fmtDate(_rem!)}, ${fmtTime(_rem!)}',
+                    semanticsLabel: _rem == null ? 'Set reminder' :
+                        'Reminder: ${fmtDate(_rem!)}, ${fmtTime(_rem!)}'),
+                tooltip: 'Set reminder',
+                deleteButtonTooltipMessage: 'Remove reminder',
                 selected: _rem != null,
                 onPressed: _pickReminder,
                 onDeleted: _rem == null ? null : () => setState(() => _rem = null),
@@ -254,15 +264,28 @@ class _TaskSheetState extends State<_TaskSheet> {
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text(_error!,
-                  style: const TextStyle(fontSize: 13, color: Colors.redAccent)),
+              child: Semantics(liveRegion: true, child: Text(_error!,
+                  style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.error))),
             ),
           const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerRight,
-            child: FilledButton(
-              onPressed: _saving ? null : _submit,
-              child: Text(_saving ? 'Saving…' : (editing ? 'Save' : 'Add task')),
+            child: Wrap(
+              spacing: 12, runSpacing: 8, alignment: WrapAlignment.end,
+              children: [
+                if (editing) TextButton(
+                  onPressed: _saving ? null : () async {
+                    setState(() => _saving = true);
+                    await deleteWithUndo(context, widget.store, widget.editing!.id);
+                    if (mounted) Navigator.pop(context);
+                  },
+                  child: Text('Delete task', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                ),
+                FilledButton(
+                  onPressed: _saving ? null : _submit,
+                  child: Text(_saving ? 'Saving…' : (editing ? 'Save' : 'Add task')),
+                ),
+              ],
             ),
           ),
         ],
@@ -300,21 +323,18 @@ class _CompletedSheet extends StatelessWidget {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 12, 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(store.completedLabel,
-                          style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w700,
-                              color: t.text)),
-                    ),
-                    if (done.isNotEmpty)
-                      TextButton(
-                          onPressed: store.clearCompleted,
-                          child: const Text('Clear non-recurring')),
-                  ],
-                ),
+                child: LayoutBuilder(builder: (context, constraints) {
+                  final heading = Semantics(header: true, child: Text(store.completedLabel,
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: t.text)));
+                  final clear = TextButton(onPressed: store.clearCompleted,
+                      child: const Text('Clear non-recurring'));
+                  if (MediaQuery.textScalerOf(context).scale(16) > 20 || constraints.maxWidth < 300) {
+                    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      heading, if (done.isNotEmpty) clear,
+                    ]);
+                  }
+                  return Row(children: [Expanded(child: heading), if (done.isNotEmpty) clear]);
+                }),
               ),
               if (done.isEmpty)
                 Padding(
@@ -333,16 +353,18 @@ class _CompletedSheet extends StatelessWidget {
                           children: [
                             CheckCircle(
                                 done: true,
+                                title: task.title,
                                 onTap: () => store.toggleTask(task.id)),
                             Expanded(
                               child: Text(task.title,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
+                                  maxLines: MediaQuery.textScalerOf(context).scale(16) > 20 ? null : 2,
+                                  overflow: MediaQuery.textScalerOf(context).scale(16) > 20 ? null : TextOverflow.ellipsis,
                                   style: TextStyle(
                                       color: t.subtext,
                                       decoration: TextDecoration.lineThrough)),
                             ),
                             IconButton(
+                              tooltip: 'Delete task: ${task.title}',
                               icon: Icon(Icons.delete_outline, color: t.subtext),
                               onPressed: () => deleteWithUndo(context, store, task.id),
                             ),
@@ -373,9 +395,9 @@ Widget _section(BuildContext context, String text) {
   final t = PTokens.of(context);
   return Padding(
     padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-    child: Text(text,
+    child: Semantics(header: true, child: Text(text,
         style: TextStyle(
-            fontSize: 13, fontWeight: FontWeight.w700, color: t.subtext)),
+            fontSize: 13, fontWeight: FontWeight.w700, color: t.subtext))),
   );
 }
 
@@ -395,19 +417,23 @@ class _SwatchRow extends StatelessWidget {
           button: true,
           selected: on,
           label: label,
-          child: GestureDetector(
-            onTap: tap,
-            child: Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: fill,
-                shape: BoxShape.circle,
-                border: Border.all(color: on ? t.text : t.border, width: on ? 2.5 : 1),
-              ),
-              child: on
-                  ? Icon(Icons.check, size: 18, color: fill == null ? t.text : Colors.white)
-                  : (fill == null ? Icon(Icons.block, size: 16, color: t.subtext) : null),
+          child: Tooltip(
+            message: label, excludeFromSemantics: true,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: tap,
+              child: SizedBox(width: 48, height: 48, child: Center(
+                child: Container(
+                  width: 34, height: 34,
+                  decoration: BoxDecoration(
+                    color: fill, shape: BoxShape.circle,
+                    border: Border.all(color: on ? t.text : t.ring, width: on ? 2.5 : 1),
+                  ),
+                  child: on
+                      ? Icon(Icons.check, size: 18, color: fill == null ? t.text : contrastingForeground(fill))
+                      : (fill == null ? Icon(Icons.block, size: 16, color: t.subtext) : null),
+                ),
+              )),
             ),
           ),
         );
@@ -498,28 +524,36 @@ class _SettingsSheet extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
-            child: Text('Settings',
+            child: Semantics(header: true, child: Text('Settings',
                 style: TextStyle(
-                    fontSize: 20, fontWeight: FontWeight.w700, color: t.text)),
+                    fontSize: 20, fontWeight: FontWeight.w700, color: t.text))),
           ),
           _section(context, 'APPEARANCE'),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: Row(
-              children: [
+            child: LayoutBuilder(builder: (context, constraints) {
+              const modes = {'system': 'Auto', 'light': 'Light', 'dark': 'Dark'};
+              if (MediaQuery.textScalerOf(context).scale(16) > 20 || constraints.maxWidth < 320) {
+                return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Theme'),
+                  Wrap(spacing: 8, runSpacing: 4, children: [
+                    for (final mode in modes.entries) ChoiceChip(
+                      label: Text(mode.value), selected: store.themeMode == mode.key,
+                      onSelected: (_) => store.setThemeMode(mode.key)),
+                  ]),
+                ]);
+              }
+              return Row(children: [
                 const Expanded(child: Text('Theme')),
                 SegmentedButton<String>(
                   showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: 'system', label: Text('Auto')),
-                    ButtonSegment(value: 'light', label: Text('Light')),
-                    ButtonSegment(value: 'dark', label: Text('Dark')),
-                  ],
+                  segments: [for (final mode in modes.entries)
+                    ButtonSegment(value: mode.key, label: Text(mode.value))],
                   selected: {store.themeMode},
                   onSelectionChanged: (s) => store.setThemeMode(s.first),
                 ),
-              ],
-            ),
+              ]);
+            }),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -549,7 +583,7 @@ class _SettingsSheet extends StatelessWidget {
               child: const Text('Reset texts to default'),
             ),
           ),
-          _section(context, 'LISTS (touch and hold to reorder)'),
+          _section(context, 'LISTS (hold or use list actions to reorder)'),
           ReorderableListView(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -562,7 +596,28 @@ class _SettingsSheet extends StatelessWidget {
                       color: c.colorId == null ? t.subtext : swatchColor(c.colorId)),
                   title: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                   subtitle: Text(_resetSummary(c)),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: PopupMenuButton<String>(
+                    tooltip: 'List actions: ${c.title}',
+                    onSelected: (action) {
+                      if (action == 'edit') {
+                        showListEditor(context, store, c);
+                      } else {
+                        final i = store.categories.indexWhere((item) => item.id == c.id);
+                        if (i < 0) return;
+                        if (action == 'up' && i > 0) store.reorderCategories(i, i - 1);
+                        if (action == 'down' && i < store.categories.length - 1) {
+                          store.reorderCategories(i, i + 2);
+                        }
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(value: 'edit', child: Text('Edit list')),
+                      if (store.categories.first.id != c.id)
+                        const PopupMenuItem(value: 'up', child: Text('Move up')),
+                      if (store.categories.last.id != c.id)
+                        const PopupMenuItem(value: 'down', child: Text('Move down')),
+                    ],
+                  ),
                   onTap: () => showListEditor(context, store, c),
                 ),
             ],
@@ -773,11 +828,12 @@ class _ListEditorState extends State<_ListEditor> {
                   button: true,
                   selected: _icon == e.key,
                   label: e.key,
-                  child: GestureDetector(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
                     onTap: () => setState(() => _icon = e.key),
                     child: Container(
-                      width: 44,
-                      height: 44,
+                      width: 48,
+                      height: 48,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(12),
                         color: _icon == e.key
@@ -839,17 +895,17 @@ class _ListEditorState extends State<_ListEditor> {
               ),
           ],
           const SizedBox(height: 8),
-          Row(
+          Align(alignment: Alignment.centerRight, child: Wrap(
+            spacing: 12, runSpacing: 8, alignment: WrapAlignment.end,
             children: [
               if (!c.isSystemDefault)
                 TextButton(
                   onPressed: _delete,
-                  child: const Text('Delete list', style: TextStyle(color: Colors.redAccent)),
+                  child: Text('Delete list', style: TextStyle(color: Theme.of(context).colorScheme.error)),
                 ),
-              const Spacer(),
               FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Saving…' : 'Save')),
             ],
-          ),
+          )),
         ],
       ),
     );

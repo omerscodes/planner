@@ -23,7 +23,7 @@ class PlannerActionReceiver : BroadcastReceiver() {
                     .coerceIn(2, PlannerStorage.PAGE_SIZE),
             )
             ACTION_LOCK_NEXT -> PlannerStorage.changePage(
-                context, 1, LockScreenCard.PAGE_SIZE, wrap = true,
+                context, 1, LockScreenCard.pageSize(context), wrap = true,
             )
             else -> return
         }

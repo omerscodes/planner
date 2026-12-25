@@ -214,7 +214,7 @@ class PlannerAndroidTest {
         assertEquals(1, PlannerStorage.load(ctx)!!.getInt("currentPage"))
         PlannerStorage.changePage(ctx, 1, LockScreenCard.PAGE_SIZE, wrap = true)
         assertEquals(2, PlannerStorage.load(ctx)!!.getInt("currentPage"))
-        PlannerStorage.changePage(ctx, 1, LockScreenCard.PAGE_SIZE, wrap = true)
+        repeat(2) { PlannerStorage.changePage(ctx, 1, LockScreenCard.pageSize(ctx), wrap = true) }
         assertEquals(0, PlannerStorage.load(ctx)!!.getInt("currentPage"))
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val view = PlannerWidgetProvider.buildViews(ctx).apply(ctx, FrameLayout(ctx))
@@ -222,11 +222,76 @@ class PlannerAndroidTest {
             assertEquals("Sample task 0", view.findViewById<TextView>(R.id.txt1).text.toString())
             assertEquals(View.VISIBLE, view.findViewById<View>(R.id.chk1).visibility)
             val smallSize = PlannerWidgetProvider.rowsForHeight(250)
-            assertEquals(5, smallSize)
-            assertEquals(7, PlannerWidgetProvider.rowsForHeight(320))
+            assertEquals(3, smallSize)
+            assertEquals(5, PlannerWidgetProvider.rowsForHeight(320))
+            assertEquals(7, PlannerWidgetProvider.rowsForHeight(412))
+            assertEquals(2, PlannerWidgetProvider.rowsForHeight(250, 2f))
             val small = PlannerWidgetProvider.buildViews(ctx, smallSize).apply(ctx, FrameLayout(ctx))
             assertEquals(View.GONE, small.findViewById<View>(R.id.row5).visibility)
-            assertEquals("1/3", small.findViewById<TextView>(R.id.page_label).text.toString())
+            assertEquals("1/4", small.findViewById<TextView>(R.id.page_label).text.toString())
+        }
+    }
+
+    @Test fun accessibleRemoteViewsExposeDistinctActionsAndMinimumTouchTargets() {
+        val state = fixture()
+        task(state, 1).put("isDone", true)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val density = ctx.resources.displayMetrics.density
+            val minimum = (48 * density + .5f).toInt()
+            fun checkTarget(view: View, name: String) {
+                assertTrue("$name width ${view.measuredWidth} < $minimum", view.measuredWidth >= minimum)
+                assertTrue("$name height ${view.measuredHeight} < $minimum", view.measuredHeight >= minimum)
+                assertTrue("$name is not focusable", view.isFocusable)
+                assertFalse("$name has no accessible name", view.contentDescription.isNullOrBlank())
+            }
+            fun measure(view: View) {
+                view.measure(View.MeasureSpec.makeMeasureSpec((340 * density).toInt(), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+            }
+            val widget = PlannerWidgetProvider.buildViews(ctx, 3, state).apply(ctx, FrameLayout(ctx))
+            measure(widget)
+            val first = widget.findViewById<View>(R.id.chk1)
+            val second = widget.findViewById<View>(R.id.chk2)
+            assertEquals("Mark complete: Sample task 0, row 2", first.contentDescription.toString())
+            assertEquals("Mark incomplete: Sample task 1, row 3", second.contentDescription.toString())
+            assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, widget.findViewById<View>(R.id.txt1).importantForAccessibility)
+            checkTarget(first, "widget task")
+            checkTarget(second, "widget completed task")
+            checkTarget(widget.findViewById(R.id.btn_up), "previous")
+            checkTarget(widget.findViewById(R.id.btn_down), "next")
+            checkTarget(widget.findViewById(R.id.title), "open Planner")
+            assertFalse(widget.findViewById<View>(R.id.btn_up).isEnabled)
+            assertEquals("Page 1 of 4", widget.findViewById<View>(R.id.page_label).contentDescription.toString())
+            val lock = LockScreenCard.buildExpandedViews(ctx, state).apply(ctx, FrameLayout(ctx))
+            measure(lock)
+            checkTarget(lock.findViewById(R.id.lchk1), "lock task")
+            checkTarget(lock.findViewById(R.id.lchk2), "lock completed task")
+            checkTarget(lock.findViewById(R.id.lmanage), "manage")
+            checkTarget(lock.findViewById(R.id.lnext), "lock next")
+            assertEquals("Mark incomplete: Sample task 1, row 3",
+                lock.findViewById<View>(R.id.lchk2).contentDescription.toString())
+            assertTrue("Lock card exceeds 252dp", lock.measuredHeight / density <= 252f)
+        }
+    }
+
+    @Test fun accessibleNamesRespectPrivacyAndLargerFontPagination() {
+        val hidden = fixture(hidden = true)
+        val large = android.content.res.Configuration(ctx.resources.configuration).apply { fontScale = 2f }
+        val scaled = ctx.createConfigurationContext(large)
+        assertEquals(2, LockScreenCard.pageSize(scaled))
+        assertEquals(2, PlannerWidgetProvider.rowsForHeight(250, 2f))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val widget = PlannerWidgetProvider.buildViews(scaled, 2, hidden).apply(scaled, FrameLayout(scaled))
+            val lock = LockScreenCard.buildExpandedViews(scaled, hidden).apply(scaled, FrameLayout(scaled))
+            for ((view, id) in listOf(widget to R.id.chk1, lock to R.id.lchk1)) {
+                val description = view.findViewById<View>(id).contentDescription.toString()
+                assertEquals("Mark complete: Task, row 2", description)
+                assertFalse(description.contains("Sample task"))
+            }
+            assertEquals(View.GONE, lock.findViewById<View>(R.id.lrow2).visibility)
+            assertEquals(View.GONE, widget.findViewById<View>(R.id.row2).visibility)
         }
     }
 

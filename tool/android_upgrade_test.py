@@ -25,7 +25,7 @@ else:
     raise RuntimeError("App completion not committed in baseline")
 launcher_widget_preview(verify=False)
 root = hierarchy()
-action = tap_action(root, "txt2", "done", "t_seed_2")
+action = tap_action(root, "chk2", "done", "t_seed_2")
 assert action["done"] is True, "Expected an unacknowledged completion"
 assert any(a["id"] == action["id"] for a in native_journal())
 shot("before-upgrade")

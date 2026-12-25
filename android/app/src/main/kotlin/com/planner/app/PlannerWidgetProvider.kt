@@ -58,15 +58,18 @@ class PlannerWidgetProvider : AppWidgetProvider() {
             )
         }
 
-        /** Header + padding = 60dp; each task/header row = 32dp. */
-        fun rowsForHeight(heightDp: Int): Int =
-            ((heightDp - 60) / 32).coerceIn(2, PlannerStorage.PAGE_SIZE)
+        /** 48dp controls; reserve additional vertical room at enlarged text scales. */
+        fun rowsForHeight(heightDp: Int, fontScale: Float = 1f): Int {
+            val header = if (fontScale > 1.3f) 96 else 76
+            val row = if (fontScale > 1.3f) 56 else 48
+            return ((heightDp - header) / row).coerceIn(2, PlannerStorage.PAGE_SIZE)
+        }
 
         private fun render(ctx: Context, mgr: AppWidgetManager, widgetId: Int,
                            state: org.json.JSONObject? = PlannerStorage.load(ctx)) {
             val height = mgr.getAppWidgetOptions(widgetId)
                 .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 250)
-            mgr.updateAppWidget(widgetId, buildViews(ctx, rowsForHeight(height), state))
+            mgr.updateAppWidget(widgetId, buildViews(ctx, rowsForHeight(height, ctx.resources.configuration.fontScale), state))
         }
 
         /** Shared rendering path for the widget host and device tests. */
@@ -113,7 +116,10 @@ class PlannerWidgetProvider : AppWidgetProvider() {
                     v.setOnClickPendingIntent(ROW[i], pending)
                     v.setOnClickPendingIntent(CHK[i], pending)
                     v.setOnClickPendingIntent(TXT[i], pending)
-                    v.setContentDescription(CHK[i], if (row.done) "Mark task incomplete" else "Mark task complete")
+                    // The row and text also respond to touch, but only this control is
+                    // exposed to screen readers to avoid duplicate task actions.
+                    v.setContentDescription(CHK[i],
+                        "${if (row.done) "Mark incomplete" else "Mark complete"}: ${row.title}, row ${i + 1}")
                 }
             }
 
@@ -127,8 +133,13 @@ class PlannerWidgetProvider : AppWidgetProvider() {
 
             v.setTextViewText(R.id.title, PlannerStorage.title(state))
             v.setTextViewText(R.id.page_label, "${page + 1}/$count")
-            v.setInt(R.id.btn_up, "setImageAlpha", if (page > 0) 255 else 70)
-            v.setInt(R.id.btn_down, "setImageAlpha", if (page < count - 1) 255 else 70)
+            v.setContentDescription(R.id.page_label, "Page ${page + 1} of $count")
+            v.setContentDescription(R.id.title, "Open ${PlannerStorage.title(state)}")
+            v.setContentDescription(R.id.btn_up, if (page > 0) "Previous page" else "Previous page, first page")
+            v.setContentDescription(R.id.btn_down, if (page < count - 1) "Next page" else "Next page, last page")
+            // Retain contrast even at the boundary; use disabled state, not faded glyphs.
+            v.setBoolean(R.id.btn_up, "setEnabled", page > 0)
+            v.setBoolean(R.id.btn_down, "setEnabled", page < count - 1)
             v.setOnClickPendingIntent(
                 R.id.btn_up,
                 actionIntent(ctx, PlannerActionReceiver.ACTION_PAGE, "page/$size/up") {

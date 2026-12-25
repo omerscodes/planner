@@ -31,6 +31,8 @@ adb shell rm -f /sdcard/planner-window.xml
 adb shell am start -W -n com.planner.app/.MainActivity | tee "$out/relaunch.txt"
 wait_for_home
 adb exec-out screencap -p > "$out/relaunch.png"
+# Exercise accessibility nodes exported by the actual Flutter Android host.
+python3 "$(dirname "$0")/android_accessibility_test.py" "$out/accessibility"
 # The release-shaped Flutter APK and Gradle instrumented APK may have different
 # debug certificates. Uninstall ONLY on this disposable CI emulator to allow
 # connectedDebugAndroidTest to install its own isolated fixtures.

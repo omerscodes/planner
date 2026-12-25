@@ -59,11 +59,18 @@ def app_nodes(root):
 
 
 def find_label(root, text, clickable=False):
-    return next((n for n in app_nodes(root) if label(n) == text
+    return next((n for n in app_nodes(root) if label(n) in (text, "Edit task: " + text)
                  and (not clickable or n.get("clickable") == "true")), None)
 
 
 def checkbox_for(root, title):
+    # Accessibility-enabled builds expose precise, task-specific targets.
+    named = next((n for n in app_nodes(root)
+                  if n.get("clickable") == "true" and
+                  label(n) in ("Mark complete: " + title, "Mark incomplete: " + title)), None)
+    if named is not None:
+        return named
+    # Legacy fallback for older APKs used by the upgrade regression only.
     task = find_label(root, title)
     if task is None:
         raise RuntimeError(f"Task not visible: {title}")

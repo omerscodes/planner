@@ -4,11 +4,11 @@
     android:layout_height="wrap_content"
     android:background="@drawable/lock_bg"
     android:orientation="vertical"
-    android:padding="10dp">
+    android:padding="4dp">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="34dp"
+        android:layout_height="48dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -17,10 +17,13 @@
             android:layout_height="22dp"
             android:layout_marginStart="4dp"
             android:layout_marginEnd="8dp"
+            android:importantForAccessibility="no"
             android:src="@drawable/ic_calendar" />
 
         <TextView
             android:id="@+id/ltitle"
+            android:singleLine="true"
+            android:ellipsize="end"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -31,7 +34,10 @@
         <TextView
             android:id="@+id/lmanage"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="48dp"
+            android:minWidth="48dp"
+            android:gravity="center"
+            android:focusable="true"
             android:background="@drawable/lock_pill_dark"
             android:paddingStart="16dp"
             android:paddingTop="6dp"
@@ -45,6 +51,7 @@
 
     <LinearLayout
         android:id="@+id/lrow0"
+        android:importantForAccessibility="no"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
@@ -52,22 +59,24 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="30dp"
+            android:layout_height="48dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <ImageButton
                 android:id="@+id/lchk0"
-                android:layout_width="30dp"
-                android:layout_height="30dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@android:color/transparent"
+                android:focusable="true"
                 android:contentDescription="Toggle task"
-                android:padding="3dp"
+                android:padding="12dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_lock_check_off" />
 
             <TextView
                 android:id="@+id/ltxt0"
+                android:importantForAccessibility="no"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
@@ -80,7 +89,8 @@
             <LinearLayout
                 android:id="@+id/lpill0"
                 android:layout_width="wrap_content"
-                android:layout_height="28dp"
+                android:layout_height="wrap_content"
+                android:minHeight="28dp"
                 android:background="@drawable/lock_pill_teal"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -92,11 +102,13 @@
                     android:id="@+id/lico0"
                     android:layout_width="16dp"
                     android:layout_height="16dp"
+                    android:importantForAccessibility="no"
                     android:src="@drawable/ic_list" />
 
                 <TextView
                     android:id="@+id/lhdr0"
                     android:layout_width="wrap_content"
+                    android:maxWidth="160dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:singleLine="true"
@@ -117,6 +129,7 @@
 
     <LinearLayout
         android:id="@+id/lrow1"
+        android:importantForAccessibility="no"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
@@ -124,22 +137,24 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="30dp"
+            android:layout_height="48dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <ImageButton
                 android:id="@+id/lchk1"
-                android:layout_width="30dp"
-                android:layout_height="30dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@android:color/transparent"
+                android:focusable="true"
                 android:contentDescription="Toggle task"
-                android:padding="3dp"
+                android:padding="12dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_lock_check_off" />
 
             <TextView
                 android:id="@+id/ltxt1"
+                android:importantForAccessibility="no"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
@@ -152,7 +167,8 @@
             <LinearLayout
                 android:id="@+id/lpill1"
                 android:layout_width="wrap_content"
-                android:layout_height="28dp"
+                android:layout_height="wrap_content"
+                android:minHeight="28dp"
                 android:background="@drawable/lock_pill_teal"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -164,11 +180,13 @@
                     android:id="@+id/lico1"
                     android:layout_width="16dp"
                     android:layout_height="16dp"
+                    android:importantForAccessibility="no"
                     android:src="@drawable/ic_list" />
 
                 <TextView
                     android:id="@+id/lhdr1"
                     android:layout_width="wrap_content"
+                    android:maxWidth="160dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:singleLine="true"
@@ -189,6 +207,7 @@
 
     <LinearLayout
         android:id="@+id/lrow2"
+        android:importantForAccessibility="no"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
@@ -196,22 +215,24 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="30dp"
+            android:layout_height="48dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <ImageButton
                 android:id="@+id/lchk2"
-                android:layout_width="30dp"
-                android:layout_height="30dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@android:color/transparent"
+                android:focusable="true"
                 android:contentDescription="Toggle task"
-                android:padding="3dp"
+                android:padding="12dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_lock_check_off" />
 
             <TextView
                 android:id="@+id/ltxt2"
+                android:importantForAccessibility="no"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
@@ -224,7 +245,8 @@
             <LinearLayout
                 android:id="@+id/lpill2"
                 android:layout_width="wrap_content"
-                android:layout_height="28dp"
+                android:layout_height="wrap_content"
+                android:minHeight="28dp"
                 android:background="@drawable/lock_pill_teal"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -236,11 +258,13 @@
                     android:id="@+id/lico2"
                     android:layout_width="16dp"
                     android:layout_height="16dp"
+                    android:importantForAccessibility="no"
                     android:src="@drawable/ic_list" />
 
                 <TextView
                     android:id="@+id/lhdr2"
                     android:layout_width="wrap_content"
+                    android:maxWidth="160dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:singleLine="true"
@@ -261,6 +285,7 @@
 
     <LinearLayout
         android:id="@+id/lrow3"
+        android:importantForAccessibility="no"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
@@ -268,22 +293,24 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="30dp"
+            android:layout_height="48dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <ImageButton
                 android:id="@+id/lchk3"
-                android:layout_width="30dp"
-                android:layout_height="30dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@android:color/transparent"
+                android:focusable="true"
                 android:contentDescription="Toggle task"
-                android:padding="3dp"
+                android:padding="12dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_lock_check_off" />
 
             <TextView
                 android:id="@+id/ltxt3"
+                android:importantForAccessibility="no"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
@@ -296,7 +323,8 @@
             <LinearLayout
                 android:id="@+id/lpill3"
                 android:layout_width="wrap_content"
-                android:layout_height="28dp"
+                android:layout_height="wrap_content"
+                android:minHeight="28dp"
                 android:background="@drawable/lock_pill_teal"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -308,11 +336,13 @@
                     android:id="@+id/lico3"
                     android:layout_width="16dp"
                     android:layout_height="16dp"
+                    android:importantForAccessibility="no"
                     android:src="@drawable/ic_list" />
 
                 <TextView
                     android:id="@+id/lhdr3"
                     android:layout_width="wrap_content"
+                    android:maxWidth="160dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:singleLine="true"
@@ -333,6 +363,7 @@
 
     <LinearLayout
         android:id="@+id/lrow4"
+        android:importantForAccessibility="no"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
@@ -340,22 +371,24 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="30dp"
+            android:layout_height="48dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <ImageButton
                 android:id="@+id/lchk4"
-                android:layout_width="30dp"
-                android:layout_height="30dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@android:color/transparent"
+                android:focusable="true"
                 android:contentDescription="Toggle task"
-                android:padding="3dp"
+                android:padding="12dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_lock_check_off" />
 
             <TextView
                 android:id="@+id/ltxt4"
+                android:importantForAccessibility="no"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
@@ -368,7 +401,8 @@
             <LinearLayout
                 android:id="@+id/lpill4"
                 android:layout_width="wrap_content"
-                android:layout_height="28dp"
+                android:layout_height="wrap_content"
+                android:minHeight="28dp"
                 android:background="@drawable/lock_pill_teal"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -380,11 +414,13 @@
                     android:id="@+id/lico4"
                     android:layout_width="16dp"
                     android:layout_height="16dp"
+                    android:importantForAccessibility="no"
                     android:src="@drawable/ic_list" />
 
                 <TextView
                     android:id="@+id/lhdr4"
                     android:layout_width="wrap_content"
+                    android:maxWidth="160dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:singleLine="true"
@@ -405,7 +441,7 @@
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="34dp"
+        android:layout_height="48dp"
         android:gravity="center_vertical|end"
         android:orientation="horizontal">
 
@@ -414,12 +450,17 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:visibility="gone" />
+            android:singleLine="true"
+            android:textColor="@color/lock_text_secondary"
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/lnext"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="48dp"
+            android:minWidth="48dp"
+            android:gravity="center"
+            android:focusable="true"
             android:paddingStart="12dp"
             android:paddingTop="6dp"
             android:paddingEnd="12dp"

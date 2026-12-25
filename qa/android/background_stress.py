@@ -13,7 +13,7 @@ import traceback
 import xml.etree.ElementTree as ET
 
 from android_release_runtime import (
-    PACKAGE, ACTIVITY, ReleaseRuntime, adb, app_nodes, bounds, label,
+    PACKAGE, ACTIVITY, ReleaseRuntime, adb, app_nodes, bounds, label, find_label,
     read_page_size, notification_permission_required,
 )
 
@@ -141,12 +141,9 @@ class Stress:
 
     def enable_card(self):
         root = self.ui.launch("enable-card-home")
-        w = max(bounds(n)[2] for n in app_nodes(root))
-        controls = [n for n in app_nodes(root) if n.get("clickable") == "true" and not label(n)
-                    and bounds(n)[0] > w * .65 and bounds(n)[2] > bounds(n)[0]
-                    and bounds(n)[3] > bounds(n)[1]]
-        require(controls, "Settings button could not be found")
-        self.ui.tap(min(controls, key=lambda n: bounds(n)[1]))
+        control = find_label(root, "Settings", clickable=True)
+        require(control is not None, "Named Settings button could not be found")
+        self.ui.tap(control)
         root = self.ui.wait_for("Settings", "Accent colour")
         for _ in range(12):
             matches = [n for n in app_nodes(root) if "Lock Screen card" in label(n)]
