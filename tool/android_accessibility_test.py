@@ -43,11 +43,28 @@ def check_target(node, name):
 def launch():
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "am", "start", "-W", "-n", ACTIVITY)
-    return ui.wait_for("Important Tasks", "Submit project proposal")
+    return wait_for_home_controls()
 
 
 def named(root, name):
     return next((n for n in app_nodes(root) if n.get("clickable") == "true" and label(n) == name), None)
+
+
+def wait_for_home_controls():
+    # The home labels can exist while Flutter's FAB is still in its entrance
+    # animation, and UIAutomator can briefly return a zero-sized semantics
+    # node. Wait for a fresh visible target; never accept a sub-48dp one later.
+    root = ui.wait_for("Important Tasks", "Submit project proposal")
+    deadline = time.monotonic() + 15
+    while True:
+        controls = [named(root, "Settings"), named(root, "Add task")]
+        if all(node is not None and bounds(node)[0] < bounds(node)[2]
+               and bounds(node)[1] < bounds(node)[3] for node in controls):
+            return root
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Home action controls never acquired visible bounds")
+        time.sleep(.25)
+        root = ui.wait_for("Important Tasks", "Submit project proposal", timeout=15)
 
 
 original = adb("shell", "settings", "get", "system", "font_scale").stdout.decode().strip()
@@ -90,7 +107,8 @@ try:
     ui.shot("font-200-percent-settings")
     note("200 percent settings visible")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    root = ui.wait_for("Important Tasks")
+    root = wait_for_home_controls()
+    check_target(named(root, "Add task"), "Large-text add task")
     ui.tap(named(root, "Add task"))
     ui.stage = "font-200-percent-add"
     # UIAutomator's XML format does not export AccessibilityNodeInfo.hintText.
