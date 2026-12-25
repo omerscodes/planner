@@ -18,13 +18,18 @@ Future<String?> promptText(BuildContext context,
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(title),
-      content: TextField(
-        controller: c,
-        autofocus: true,
-        decoration: InputDecoration(labelText: title),
-        maxLength: 40,
-        textCapitalization: TextCapitalization.sentences,
-        onSubmitted: (v) => Navigator.pop(ctx, v),
+      content: MergeSemantics(
+        child: Semantics(
+          label: title,
+          child: TextField(
+            controller: c,
+            autofocus: true,
+            decoration: InputDecoration(label: ExcludeSemantics(child: Text(title))),
+            maxLength: 40,
+            textCapitalization: TextCapitalization.sentences,
+            onSubmitted: (v) => Navigator.pop(ctx, v),
+          ),
+        ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
@@ -815,15 +820,20 @@ class _ListEditorState extends State<_ListEditor> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextField(
-            controller: _name,
-            maxLength: 30,
-            textCapitalization: TextCapitalization.sentences,
-            style: TextStyle(fontSize: 20, color: t.text),
-            decoration: InputDecoration(
-              labelText: 'List name',
-              counterText: '',
-              labelStyle: TextStyle(color: t.subtext),
+          MergeSemantics(
+            child: Semantics(
+              label: 'List name',
+              child: TextField(
+                controller: _name,
+                maxLength: 30,
+                textCapitalization: TextCapitalization.sentences,
+                style: TextStyle(fontSize: 20, color: t.text),
+                decoration: InputDecoration(
+                  label: const ExcludeSemantics(child: Text('List name')),
+                  counterText: '',
+                  labelStyle: TextStyle(color: t.subtext),
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 16),

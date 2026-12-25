@@ -240,10 +240,26 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('settings text prompt exposes its accessible name and supports editing', (tester) async {
+    final store = ScreenStore();
+    await mount(tester, store, scale: 2, size: const Size(320, 640),
+      sheet: (c) async { await promptText(c, title: 'New list'); });
+    final field = find.byType(TextField);
+    final data = tester.getSemantics(field).getSemanticsData();
+    expect('${data.label} ${data.hint}', contains('New list'));
+    await tester.enterText(field, 'Accessible list');
+    expect(find.text('Accessible list'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('large text list editor can scroll to reset and save controls', (tester) async {
     final store = ScreenStore();
     await mount(tester, store, scale: 2, size: const Size(320, 640),
         sheet: (c) => showListEditor(c, store, store.categories[1]));
+    final data = tester.getSemantics(find.byType(TextField)).getSemanticsData();
+    expect('${data.label} ${data.hint}', contains('List name'));
     await tester.ensureVisible(find.text('Reset at'));
     expect(find.text('Reset at'), findsOneWidget);
     await tester.ensureVisible(find.widgetWithText(FilledButton, 'Save'));

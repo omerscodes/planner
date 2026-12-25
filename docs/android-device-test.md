@@ -61,3 +61,31 @@ Candidate 1.0.0+4 extends CI to API 36 (Android 16), while keeping API 30/34/35.
 - Android compatibility artifacts include measured startup times, memory, rendering and short background battery observations. These are not device-specific battery guarantees. Overnight idle, Doze, actual reboot, OEM battery settings and secure-keyguard policy still require physical QA.
 
 No production signing, store registration, release submission, or iOS release changes are included in this phase.
+
+
+## Accessibility acceptance (Android)
+
+The automated accessibility suite verifies Flutter semantics and labeled controls,
+48dp targets on the home page, AA contrast for both themes/all accents, keyboard
+completion, gesture-independent reorder/delete and 200% font layouts. Native
+RemoteViews tests verify labels and focusability, 48dp targets, pagination at
+large font settings and privacy redaction. Android UIAutomator checks the actual
+home/edit/completed screens at normal and 200% font sizes; it does not export
+text-field hintText or reproduce TalkBack speech. Consult CI for actual results.
+
+Use a real phone for these remaining checks, with sample data:
+
+| ID | Action | Expected result |
+|---|---|---|
+| AX01 | Settings → Accessibility → TalkBack; navigate Planner by swiping right/left, double-tap controls | Logical focus order; unique meaningful labels; task status spoken, no duplicate task actions; complete/restore/edit/delete/undo all reachable. |
+| AX02 | Open add/edit task, list editor and custom title prompt with TalkBack; type and save | Input name announced, value editable and errors announced; keyboard and submit accessible. |
+| AX03 | Repeat with 200% font (largest available) and larger display size; in both themes | Text flows without overlap; scroll to all controls; task names and status clear; widget/card may paginate with fewer rows. |
+| AX04 | Add and resize Planner widget; navigate task, page and open actions using TalkBack | Labeled focus targets and next/previous boundary states; completion updates without opening Planner. |
+| AX05 | Enable the lock-screen card and lock the device; expand it and navigate with TalkBack | Titles, checked state, page indicator and actions readable where Android permits; secure lock screen must not be bypassed. |
+| AX06 | Enable Hide task titles and repeat widget/card/reminder checks | No real task/list/custom app titles announced or visible on private surfaces. |
+| AX07 | Test Switch Access or external keyboard (as available), and Android Accessibility Scanner | Core actions operable without swipe-only gestures; record focus, contrast and touch target warnings for review. |
+
+Record phone model, OS, APK/run ID, accessibility service and font/display-size
+settings, pass/fail per AX test and reproduction steps. Accessibility sign-off
+requires actual assistive-service testing on a phone; emulator success alone is
+not a universal accessibility certification.
