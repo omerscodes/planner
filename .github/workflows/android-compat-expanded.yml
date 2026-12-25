@@ -1,9 +1,5 @@
 name: Android expanded compatibility
 on:
-  # One-time audit run; revert the automatic trigger after recording results.
-  push:
-    branches: [feature/android-phase3-device-qa]
-    paths: ['.github/workflows/android-compat-expanded.yml']
   workflow_dispatch:
     inputs:
       debug_run_id:
@@ -35,8 +31,8 @@ jobs:
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
-          DEBUG_RUN: ${{ inputs.debug_run_id || '51843378077' }}
-          RELEASE_RUN: ${{ inputs.release_run_id || '51843378029' }}
+          DEBUG_RUN: ${{ inputs.debug_run_id }}
+          RELEASE_RUN: ${{ inputs.release_run_id }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/provenance"

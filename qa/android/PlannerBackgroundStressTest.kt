@@ -48,6 +48,7 @@ class PlannerBackgroundStressTest {
     private fun clear() {
         reminders.all.keys.toList().forEach { ReminderScheduler.cancel(ctx, it) }
         LockScreenCard.disable(ctx)
+        ReminderScheduler.dismissAllPosted(ctx)
         ctx.getSystemService(NotificationManager::class.java).cancelAll()
         assertTrue(journal.edit().clear().commit())
         assertTrue(snapshot.edit().clear().commit())

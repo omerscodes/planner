@@ -20,11 +20,16 @@ object ReminderScheduler {
     const val EXTRA_TOKEN = "token"
     const val CHANNEL_ID = "planner_reminders_channel"
     private const val PREFS = "planner_reminders"
+    // NotificationManager may still be posting a notice when activeNotifications
+    // is queried. Persist just task IDs and a privacy bit until explicit cleanup.
+    // Kept outside the pending alarm table, whose records are one-shot.
+    private const val POSTED_PREFS = "planner_posted_reminders"
     private const val NOTIF_ID = 4202
     private const val MAX_LATE_MS = 24L * 60 * 60 * 1000
     private const val RETRY_MS = 15L * 60 * 1000
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun postedPrefs(ctx: Context) = ctx.getSharedPreferences(POSTED_PREFS, Context.MODE_PRIVATE)
     fun count(ctx: Context): Int = prefs(ctx).all.size
 
     private fun pending(ctx: Context, id: String, token: String): PendingIntent {
@@ -80,11 +85,20 @@ object ReminderScheduler {
         arm(ctx, id, saved, atMillis)
     }
 
+    @Synchronized
     fun dismissPosted(ctx: Context, id: String) {
+        // Cancel by stable ID even when Android has not finished posting yet.
         NotificationManagerCompat.from(ctx).cancel(id, NOTIF_ID)
+        val posted = postedPrefs(ctx)
+        if (posted.contains(id)) check(posted.edit().remove(id).commit())
     }
 
+    @Synchronized
     fun dismissAllPosted(ctx: Context, privateOnly: Boolean = false) {
+        for ((id, privateText) in postedPrefs(ctx).all) {
+            if (!privateOnly || privateText != false) dismissPosted(ctx, id)
+        }
+        // Also handle notifications from versions predating the delivery index.
         val manager = ctx.getSystemService(NotificationManager::class.java)
         for (notice in manager.activeNotifications) {
             if (notice.id == NOTIF_ID && notice.tag != null &&
@@ -115,6 +129,9 @@ object ReminderScheduler {
     fun reconcile(ctx: Context, records: List<Map<String, Any>>) {
         val expected = records.associateBy { it["id"] as String }
         prefs(ctx).all.keys.filter { it !in expected }.forEach { cancel(ctx, it) }
+        // Unlike activeNotifications, the delivery index includes notices that
+        // have been requested but are still in Android's asynchronous enqueue.
+        postedPrefs(ctx).all.keys.filter { it !in expected }.forEach { dismissPosted(ctx, it) }
         val manager = ctx.getSystemService(NotificationManager::class.java)
         for (notice in manager.activeNotifications) {
             if (notice.id == NOTIF_ID && notice.tag != null && notice.tag !in expected) {
@@ -251,6 +268,10 @@ object ReminderScheduler {
         // Task IDs can have identical hashCodes. The tag prevents collisions.
         // Notify before consuming: a crash between these two operations can
         // replace the same tagged notification, rather than silently lose it.
+        // Record before enqueuing, not after consuming the alarm. A cancelled
+        // or privacy-redacted task can now remove even an in-flight notice.
+        // No reminder text, date or other content is stored in this index.
+        check(postedPrefs(ctx).edit().putBoolean(id, shownTitle != "Task reminder").commit())
         NotificationManagerCompat.from(ctx).notify(id, NOTIF_ID, n)
         check(prefs(ctx).edit().remove(id).commit())
     }

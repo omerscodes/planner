@@ -33,6 +33,7 @@ class PlannerAndroidTest {
     private val snapshot get() = ctx.getSharedPreferences("HomeWidgetPreferences", Context.MODE_PRIVATE)
     private val journal get() = ctx.getSharedPreferences("planner_native_journal", Context.MODE_PRIVATE)
     private val reminders get() = ctx.getSharedPreferences("planner_reminders", Context.MODE_PRIVATE)
+    private val posted get() = ctx.getSharedPreferences("planner_posted_reminders", Context.MODE_PRIVATE)
     private val notifications get() = ctx.getSystemService(NotificationManager::class.java)
     private val key = "planner_state_json"
 
@@ -46,6 +47,7 @@ class PlannerAndroidTest {
     private fun clearData() {
         reminders.all.keys.toList().forEach { ReminderScheduler.cancel(ctx, it) }
         LockScreenCard.disable(ctx)
+        ReminderScheduler.dismissAllPosted(ctx)
         notifications.cancelAll()
         snapshot.edit().clear().commit()
         journal.edit().clear().commit()
@@ -386,8 +388,22 @@ class PlannerAndroidTest {
         ReminderScheduler.fire(ctx, "t0", "due")
         eventually { notice(tag = "t0") != null }
         assertFalse(reminders.contains("t0"))
+        assertTrue(posted.contains("t0"))
         ReminderScheduler.reconcile(ctx, emptyList())
+        assertFalse(posted.contains("t0"))
         eventually { notice(tag = "t0") == null }
+    }
+
+    @Test fun privacyAndReconcileCancelTrackedEnqueuedNotices() {
+        // Model the interval after a durable delivery record is written but
+        // before Android exposes the enqueued notification as active.
+        assertTrue(posted.edit().putBoolean("private_pending", true)
+            .putBoolean("generic_pending", false).commit())
+        ReminderScheduler.dismissAllPosted(ctx, privateOnly = true)
+        assertFalse(posted.contains("private_pending"))
+        assertTrue(posted.contains("generic_pending"))
+        ReminderScheduler.reconcile(ctx, emptyList())
+        assertTrue(posted.all.isEmpty())
     }
 
     @Test fun staleAndEarlyReminderCannotConsumeEditedReminder() {
