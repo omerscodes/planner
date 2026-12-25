@@ -576,10 +576,16 @@ def launcher_widget_preview(verify=False):
         raise RuntimeError("Could not verify Planner widget on actual launcher")
 
 def app_previews():
+    # Reference portrait phone resolution for Play Store preview assets.
+    # Keep original UI pixels; no rendering or AI replacement of the app.
+    adb("shell", "wm", "size", "1080x1920")
+    adb("shell", "wm", "density", "420")
+    adb("shell", "settings", "put", "system", "font_scale", "1.0")
+    time.sleep(2)
     screens = [
         ("home", lambda: start_home()),
         ("settings", lambda: (tap(right_icon(start_home(), top=True)), wait_for("Settings", "Accent colour"))),
-        ("add-task", lambda: (tap(right_icon(start_home(), top=False)), wait_for("Task title", "Tag (optional)"))),
+        ("add-task", lambda: (tap(right_icon(start_home(), top=False)), wait_for("Set due date", "Set reminder", "Add task"))),
         ("completed", completed_screen),
     ]
     for name, navigate in screens:
@@ -589,8 +595,9 @@ def app_previews():
         except Exception as e:
             print("Could not capture", name, ":", e, file=sys.stderr, flush=True)
             (OUT / (name + "-error.txt")).write_text(str(e))
-    if not (OUT / "home.png").exists():
-        raise SystemExit("No home screenshot captured")
+    missing = [name for name, _ in screens if not (OUT / (name + ".png")).exists()]
+    if missing:
+        raise RuntimeError("Required in-app screenshots missing: " + ", ".join(missing))
 
 if __name__ == "__main__":
     mode = sys.argv[2] if len(sys.argv) > 2 else "app"
@@ -601,6 +608,14 @@ if __name__ == "__main__":
     if mode in ("lock", "all"):
         lock_preview()
     if mode == "verify":
+        app_previews()
+        # The completed screen intentionally toggles a seeded fixture item.
+        # Reset only this disposable emulator's test data and display metrics
+        # before the existing launcher / secure keyguard verification.
+        adb("shell", "pm", "clear", PACKAGE)
+        adb("shell", "wm", "size", "reset")
+        adb("shell", "wm", "density", "reset")
+        time.sleep(2)
         verify_setup_help()
         launcher_widget_preview(verify=True)
         lock_preview(verify=True)
