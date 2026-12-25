@@ -183,33 +183,43 @@ class _TaskSheetState extends State<_TaskSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextField(
-            controller: _title,
-            autofocus: true,
-            maxLength: 120,
-            textInputAction: TextInputAction.done,
-            textCapitalization: TextCapitalization.sentences,
-            onSubmitted: (_) => _submit(),
-            style: TextStyle(fontSize: 18, color: t.text),
-            decoration: InputDecoration(
-              labelText: 'Task title',
-              floatingLabelBehavior: FloatingLabelBehavior.auto,
-              hintText: editing ? 'Task' : widget.store.newTaskHint,
-              hintStyle: TextStyle(color: t.subtext),
-              border: InputBorder.none,
-              counterText: '',
+          MergeSemantics(
+            child: Semantics(
+              label: 'Task title',
+              child: TextField(
+                controller: _title,
+                autofocus: true,
+                maxLength: 120,
+                textInputAction: TextInputAction.done,
+                textCapitalization: TextCapitalization.sentences,
+                onSubmitted: (_) => _submit(),
+                style: TextStyle(fontSize: 18, color: t.text),
+                decoration: InputDecoration(
+                  label: const ExcludeSemantics(child: Text('Task title')),
+                  floatingLabelBehavior: FloatingLabelBehavior.auto,
+                  hintText: editing ? 'Task' : widget.store.newTaskHint,
+                  hintStyle: TextStyle(color: t.subtext),
+                  border: InputBorder.none,
+                  counterText: '',
+                ),
+              ),
             ),
           ),
-          TextField(
-            controller: _tag,
-            maxLength: 20,
-            style: TextStyle(fontSize: 14, color: t.text),
-            decoration: InputDecoration(
-              prefixIcon: Icon(Icons.sell_outlined, size: 18, color: t.subtext),
-              labelText: 'Tag (optional)',
-              hintStyle: TextStyle(color: t.subtext),
-              border: InputBorder.none,
-              counterText: '',
+          MergeSemantics(
+            child: Semantics(
+              label: 'Tag (optional)',
+              child: TextField(
+                controller: _tag,
+                maxLength: 20,
+                style: TextStyle(fontSize: 14, color: t.text),
+                decoration: InputDecoration(
+                  prefixIcon: Icon(Icons.sell_outlined, size: 18, color: t.subtext),
+                  label: const ExcludeSemantics(child: Text('Tag (optional)')),
+                  hintStyle: TextStyle(color: t.subtext),
+                  border: InputBorder.none,
+                  counterText: '',
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 4),
