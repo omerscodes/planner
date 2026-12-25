@@ -304,6 +304,7 @@ class CheckCircle extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = PTokens.of(context);
     return Semantics(
+      container: true,
       checked: done,
       label: 'Mark ${done ? 'incomplete' : 'complete'}: $title',
       child: InkWell(

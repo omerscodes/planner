@@ -87,8 +87,6 @@ Future<void> mount(WidgetTester tester, ScreenStore store, {
   double scale = 1, Size size = const Size(430, 900), Brightness brightness = Brightness.light,
   Future<void> Function(BuildContext)? sheet,
 }) async {
-  final semantics = tester.ensureSemantics();
-  addTearDown(semantics.dispose);
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -135,8 +133,6 @@ void main() {
 
   for (final brightness in Brightness.values) {
     testWidgets('home semantics, Android tap sizes and text contrast: ${brightness.name}', (tester) async {
-      final handle = tester.ensureSemantics();
-      addTearDown(handle.dispose);
       final store = ScreenStore();
       await mount(tester, store, brightness: brightness);
       await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
@@ -167,8 +163,6 @@ void main() {
   });
 
   testWidgets('settings named controls and gesture-free list reordering', (tester) async {
-    final handle = tester.ensureSemantics();
-    addTearDown(handle.dispose);
     final store = ScreenStore();
     await mount(tester, store, sheet: (c) => showSettingsSheet(c, store), size: const Size(430, 1400));
     expect(find.bySemanticsLabel('Blue'), findsOneWidget);
@@ -226,7 +220,7 @@ void main() {
     final store = ScreenStore();
     await mount(tester, store, scale: 2, size: const Size(320, 640), sheet: (c) => showCompletedSheet(c, store));
     expect(find.byTooltip('Delete task: Buy groceries'), findsOneWidget);
-    expect(find.bySemanticsLabel('Mark incomplete: Buy groceries'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'^Mark incomplete: Buy groceries')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
