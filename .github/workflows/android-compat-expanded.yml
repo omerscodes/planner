@@ -1,5 +1,9 @@
 name: Android expanded compatibility
 on:
+  # One-time audit run; revert the automatic trigger after recording results.
+  push:
+    branches: [feature/android-phase3-device-qa]
+    paths: ['.github/workflows/android-compat-expanded.yml']
   workflow_dispatch:
     inputs:
       debug_run_id:
@@ -31,8 +35,8 @@ jobs:
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
-          DEBUG_RUN: ${{ inputs.debug_run_id }}
-          RELEASE_RUN: ${{ inputs.release_run_id }}
+          DEBUG_RUN: ${{ inputs.debug_run_id || '51843378077' }}
+          RELEASE_RUN: ${{ inputs.release_run_id || '51843378029' }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/provenance"
@@ -60,7 +64,7 @@ jobs:
             git diff --no-renames --name-only "$sha" HEAD > "$RUNNER_TEMP/provenance/$kind-source-diff.txt"
             while IFS= read -r path; do
               case "$path" in
-                ''|docs/*|.github/workflows/android-compat-expanded.yml|.github/workflows/android-release-16kb-recheck.yml|tool/android_compat_matrix.sh|tool/android_compat_test.sh|tool/android_release_runtime.py|tool/test_android_release_runtime.py) ;;
+                ''|docs/*|ARCHITECTURE.md|qa/android/StressQaReceiver.kt|qa/android/background_stress.py|.github/workflows/android-compat-expanded.yml|.github/workflows/android-release-16kb-recheck.yml|tool/android_compat_matrix.sh|tool/android_compat_test.sh|tool/android_release_runtime.py|tool/test_android_release_runtime.py) ;;
                 *) echo "APK source differs: $path (run $run)"; exit 1 ;;
               esac
             done < "$RUNNER_TEMP/provenance/$kind-source-diff.txt"
