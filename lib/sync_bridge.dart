@@ -164,20 +164,29 @@ class WidgetSyncBridge {
   static Snapshot? parse(String raw) {
     try {
       final m = jsonDecode(raw) as Map<String, dynamic>;
+      final categories = [
+        for (final c in m['categories'] as List)
+          Category.fromJson(c as Map<String, dynamic>)
+      ];
+      final tasks = [
+        for (final t in m['tasks'] as List)
+          Task.fromJson(t as Map<String, dynamic>)
+      ];
+      // Legacy snapshots are editable by native surfaces. Ambiguous IDs must
+      // not be merged in list order over the authoritative SQLite task.
+      final ids = tasks.map((t) => t.id).toSet();
+      final catIds = categories.map((c) => c.id).toSet();
+      if (ids.length != tasks.length || catIds.length != categories.length ||
+          ids.any((id) => id.trim().isEmpty) ||
+          catIds.any((id) => id.trim().isEmpty)) return null;
       return Snapshot(
         schemaVersion: (m['schemaVersion'] as num?)?.toInt() ?? 1,
         nativeJournalVersion: (m['nativeJournalVersion'] as num?)?.toInt() ?? 0,
         hideTaskTitles: m['hideTaskTitles'] as bool? ?? false,
         updatedAt: m['updatedAt'] as String,
         currentPage: (m['currentPage'] as num?)?.toInt() ?? 0,
-        categories: [
-          for (final c in m['categories'] as List)
-            Category.fromJson(c as Map<String, dynamic>)
-        ],
-        tasks: [
-          for (final t in m['tasks'] as List)
-            Task.fromJson(t as Map<String, dynamic>)
-        ],
+        categories: categories,
+        tasks: tasks,
       );
     } catch (_) {
       return null;

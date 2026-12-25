@@ -265,7 +265,16 @@ object PlannerStorage {
     fun title(state: JSONObject?): String {
         if (state?.optBoolean("hideTaskTitles", false) == true) return "Planner"
         val t = state?.optString("appTitle", "")?.trim().orEmpty()
-        return if (t.isEmpty()) "Planner" else t
+        return if (t.isEmpty()) "Planner" else externalText(t)
+    }
+
+    // RemoteViews and notifications cross Android Binder with a finite parcel
+    // size. Preserve full Unicode text in SQLite/snapshot; only bound rendered
+    // text and accessibility labels. Never split a UTF-16 surrogate pair.
+    fun externalText(value: String, maxCodePoints: Int = 512): String {
+        require(maxCodePoints > 0)
+        if (value.codePointCount(0, value.length) <= maxCodePoints) return value
+        return value.substring(0, value.offsetByCodePoints(0, maxCodePoints - 1)) + "…"
     }
 
     @Synchronized
@@ -289,8 +298,9 @@ object PlannerStorage {
         val state = load(ctx) ?: return
         val count = pageCount(rows(state), size)
         val cur = state.optInt("currentPage", 0).coerceIn(0, count - 1)
-        val next = cur + delta
-        val page = if (wrap) Math.floorMod(next, count) else next.coerceIn(0, count - 1)
+        val next = cur.toLong() + delta.toLong()
+        val page = if (wrap) Math.floorMod(next, count.toLong()).toInt()
+            else next.coerceIn(0L, (count - 1).toLong()).toInt()
         if (page != cur) saveJournal(ctx, journal(ctx).put(action("page").put("page", page)))
     }
 
@@ -340,6 +350,7 @@ object PlannerStorage {
 
     /** A heading is never the last row of a page unless nothing follows it. */
     fun pages(rows: List<WidgetRow>, size: Int): List<List<WidgetRow>> {
+        require(size > 0) { "Page size must be positive" }
         val out = ArrayList<List<WidgetRow>>()
         var cur = ArrayList<WidgetRow>()
         rows.forEachIndexed { i, row ->
@@ -380,10 +391,10 @@ object PlannerStorage {
         for (c in sortedCats) {
             val mine = byCategory[c.optString("id")].orEmpty()
             val id = c.optString("id")
-            out.add(WidgetRow(true, if (hide) privateCategoryTitle(id) else c.optString("title"), null, false, id))
+            out.add(WidgetRow(true, if (hide) privateCategoryTitle(id) else externalText(c.optString("title")), null, false, id))
             if (!c.optBoolean("isCollapsed", false)) {
                 for (t in mine) {
-                    out.add(WidgetRow(false, if (hide) "Task" else t.optString("title"), t.optString("id"), t.optBoolean("isDone", false)))
+                    out.add(WidgetRow(false, if (hide) "Task" else externalText(t.optString("title")), t.optString("id"), t.optBoolean("isDone", false)))
                 }
             }
         }

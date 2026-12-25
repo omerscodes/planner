@@ -280,8 +280,8 @@ class PlannerDb {
   Future<void> saveCategories(List<Category> list) async =>
       (await _ops).saveCategories(list);
 
-  Future<void> saveTasks(List<Task> list, {bool keepStamps = false}) async =>
-      (await _ops).saveTasks(list, keepStamps: keepStamps);
+  Future<void> saveTasks(List<Task> list, {bool keepStamps = false}) =>
+      transaction((txn) => txn.saveTasks(list, keepStamps: keepStamps));
 
   Future<void> deleteTask(String id) async =>
       (await _ops).deleteTask(id);
@@ -340,6 +340,12 @@ class PlannerTxn {
 
   Future<List<Task>> tasks() async {
     final rows = await _e.query('tasks', orderBy: 'createdAt ASC, id ASC');
+    return rows.map(Task.fromRow).toList();
+  }
+
+  Future<List<Task>> tasksInCategory(String categoryId) async {
+    final rows = await _e.query('tasks', where: 'categoryId = ?',
+        whereArgs: [categoryId], orderBy: 'createdAt ASC, id ASC');
     return rows.map(Task.fromRow).toList();
   }
 

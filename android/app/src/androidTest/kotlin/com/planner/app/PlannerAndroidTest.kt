@@ -34,6 +34,7 @@ class PlannerAndroidTest {
     private val journal get() = ctx.getSharedPreferences("planner_native_journal", Context.MODE_PRIVATE)
     private val reminders get() = ctx.getSharedPreferences("planner_reminders", Context.MODE_PRIVATE)
     private val posted get() = ctx.getSharedPreferences("planner_posted_reminders", Context.MODE_PRIVATE)
+    private val cancellations get() = ctx.getSharedPreferences("planner_reminder_cancellations", Context.MODE_PRIVATE)
     private val notifications get() = ctx.getSystemService(NotificationManager::class.java)
     private val key = "planner_state_json"
 
@@ -392,6 +393,8 @@ class PlannerAndroidTest {
         ReminderScheduler.reconcile(ctx, emptyList())
         assertFalse(posted.contains("t0"))
         eventually { notice(tag = "t0") == null }
+        Thread.sleep(1000)
+        assertNull("Cancelled notice must not reappear after the OS enqueue", notice(tag = "t0"))
     }
 
     @Test fun privacyAndReconcileCancelTrackedEnqueuedNotices() {
@@ -560,5 +563,100 @@ class PlannerAndroidTest {
         PlannerBootReceiver().onReceive(ctx, Intent(Intent.ACTION_TIMEZONE_CHANGED))
         assertNotEquals(boot, token("t0"))
         assertEquals(1, ReminderScheduler.count(ctx))
+    }
+
+    @Test fun emptyTasksAndExtremePageCommandsDoNotInventRows() {
+        publish(fixture(count = 0))
+        assertNull(PlannerStorage.toggle(ctx, "missing"))
+        PlannerStorage.changePage(ctx, Int.MAX_VALUE)
+        PlannerStorage.changePage(ctx, Int.MIN_VALUE, wrap = true)
+        assertEquals(0, actions().length())
+        assertEquals(0, PlannerStorage.load(ctx)!!.getJSONArray("tasks").length())
+        assertEquals(1, PlannerStorage.pageCount(emptyList()))
+        publish(fixture(count = 100))
+        PlannerStorage.changePage(ctx, Int.MAX_VALUE)
+        val count = PlannerStorage.pageCount(PlannerStorage.rows(PlannerStorage.load(ctx)!!))
+        assertEquals(count - 1, PlannerStorage.load(ctx)!!.getInt("currentPage"))
+        PlannerStorage.changePage(ctx, Int.MAX_VALUE)
+        assertEquals(count - 1, PlannerStorage.load(ctx)!!.getInt("currentPage"))
+        PlannerStorage.changePage(ctx, Int.MIN_VALUE)
+        assertEquals(0, PlannerStorage.load(ctx)!!.getInt("currentPage"))
+    }
+
+    @Test fun hugeUnicodeTextIsBoundedOnlyForRemoteViewsAndKeepsTaskIdentity() {
+        val original = "שלום 👩‍💻 é | \\ 小事 ".repeat(4000)
+        val s = fixture(count = 3)
+        task(s, 0).put("title", original)
+        task(s, 1).put("title", original)
+        task(s, 2).put("title", "Different")
+        publish(s)
+        val loaded = PlannerStorage.load(ctx)!!
+        assertEquals(original, task(loaded, 0).getString("title"))
+        assertEquals(original, task(loaded, 1).getString("title"))
+        val rows = PlannerStorage.rows(loaded).filter { !it.isHeader }
+        assertEquals(listOf("t0", "t1", "t2"), rows.map { it.taskId })
+        assertTrue(rows[0].title.endsWith("…"))
+        assertTrue(rows[0].title.codePointCount(0, rows[0].title.length) <= 512)
+        assertEquals("Different", rows[2].title)
+        val text = PlannerStorage.externalText("😀".repeat(1000))
+        assertEquals("😀".repeat(511) + "…", text)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val view = PlannerWidgetProvider.buildViews(ctx).apply(ctx, FrameLayout(ctx))
+            assertEquals(rows[0].title, view.findViewById<TextView>(R.id.txt1).text.toString())
+            val card = LockScreenCard.buildExpandedViews(ctx, loaded).apply(ctx, FrameLayout(ctx))
+            assertEquals(rows[0].title, card.findViewById<TextView>(R.id.ltxt1).text.toString())
+        }
+        assertTrue(PlannerStorage.toggle(ctx, "t1")!!)
+        assertFalse(task(PlannerStorage.load(ctx), 0).getBoolean("isDone"))
+        assertTrue(task(PlannerStorage.load(ctx), 1).getBoolean("isDone"))
+        assertEquals(original, task(PlannerStorage.load(ctx), 1).getString("title"))
+    }
+
+    @Test fun pendingCancellationIsRecoveredAndCannotCancelANewDelivery() {
+        val id = "recovery-id"
+        val state = fixture(count = 1)
+        task(state).put("id", id).put("hasReminder", true).put("title", "Original")
+        publish(state)
+        fun due(token: String) {
+            assertTrue(reminders.edit().putString(id, JSONObject()
+                .put("at", System.currentTimeMillis() - 1000).put("token", token)
+                .put("title", "test").toString()).commit())
+            ReminderScheduler.fire(ctx, id, token)
+        }
+        due("first")
+        eventually { notice(tag = id) != null }
+        // Model a process interruption after persisting cancellation intent but
+        // before retiring the delivery record or calling NotificationManager.
+        assertTrue(cancellations.edit().putBoolean(id, true).commit())
+        ReminderScheduler.retryPendingCancellations(ctx)
+        assertFalse(posted.contains(id))
+        eventually { notice(tag = id) == null }
+        // The same task can legitimately deliver a new notification while the
+        // old cancellation retries are queued. Those callbacks must do nothing.
+        task(state).put("title", "New legitimate delivery")
+        publish(state)
+        due("second")
+        eventually {
+            notice(tag = id)?.notification?.extras
+                ?.getCharSequence(Notification.EXTRA_TEXT)?.toString() == "New legitimate delivery"
+        }
+        assertFalse(cancellations.contains(id))
+        Thread.sleep(4500)
+        assertEquals("New legitimate delivery", notice(tag = id)?.notification?.extras
+            ?.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+        ReminderScheduler.dismissPosted(ctx, id)
+        eventually { notice(tag = id) == null }
+        Thread.sleep(1000)
+        assertNull(notice(tag = id))
+    }
+
+    @Test fun resetCalendarBoundariesUseLocalDayInOppositeTimeZones() {
+        val now = java.time.Instant.parse("2026-12-25T12:00:00Z").toEpochMilli()
+        val east = java.util.TimeZone.getTimeZone("Pacific/Kiritimati")
+        val west = java.util.TimeZone.getTimeZone("America/Los_Angeles")
+        val eastNext = PlannerStorage.nextResetAt(now, 6, east)
+        val westNext = PlannerStorage.nextResetAt(now, 6, west)
+        assertEquals(java.time.Instant.parse("2026-12-25T16:00:00Z").toEpochMilli(), eastNext)
+        assertEquals(java.time.Instant.parse("2026-12-25T14:00:00Z").toEpochMilli(), westNext)
     }
 }

@@ -1059,6 +1059,9 @@ void main() {
       db
         ..failNext = true
         ..failMessage = 'UPDATE args [Secret dentist visit]';
+      // Cross a real reset boundary so the injected transaction failure is
+      // exercised here, rather than being accidentally saved for a later tap.
+      clock = DateTime(2026, 11, 23, 7);
       await s.onResume(); // the daily reset fails: logged, never thrown
       expect(s.ready, isTrue);
 

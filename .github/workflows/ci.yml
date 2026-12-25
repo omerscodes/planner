@@ -78,6 +78,14 @@ jobs:
         working-directory: ${{ runner.temp }}/planner_app
         run: flutter test
 
+      - name: Calendar day and reminder instant in opposite system time zones
+        working-directory: ${{ runner.temp }}/planner_app
+        run: |
+          set -euo pipefail
+          for zone in Pacific/Kiritimati America/Los_Angeles; do
+            TZ="$zone" flutter test test/edge_case_test.dart --plain-name "calendar due day and reminder instant round trip independently of local zone" --reporter expanded
+          done
+
       - name: Build Android debug APK
         working-directory: ${{ runner.temp }}/planner_app
         run: |

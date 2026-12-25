@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:characters/characters.dart';
@@ -276,6 +277,12 @@ class PlannerStore extends ChangeNotifier {
   Future<void> _reload() async {
     final nextCategories = await _db.categories();
     final nextTasks = await _db.tasks();
+    if (nextTasks.any((t) => t.hasUnreadableDates) &&
+        !recoveries.contains('task dates')) {
+      recoveries.add('task dates');
+      operationError = 'Some task dates could not be read. Tasks and original date values were preserved.';
+      _log('[planner] recovered: unreadable task date fields');
+    }
     final nextPage = int.tryParse(await _db.getMeta('currentPage') ?? '') ?? 0;
     final open = <String, List<Task>>{};
     final completed = <Task>[];
@@ -438,15 +445,18 @@ class PlannerStore extends ChangeNotifier {
     }
     if (actions.isEmpty) return;
     final changed = <String, Task>{};
-    final accepted = <String>[];
+    final accepted = <String>{};
     await _db.transaction((txn) async {
+      final receipts = await txn.getMetas([
+        for (final a in actions) if (a['id'] is String) 'nativeAction_${a['id']}',
+      ]);
       for (final a in actions) {
         final id = a['id'];
         if (id is! String || id.isEmpty || id.length > 100) {
           throw const FormatException('Invalid journal ID');
         }
         final key = 'nativeAction_$id';
-        if (await txn.getMeta(key) == null) {
+        if (receipts[key] == null) {
           final kind = a['kind'];
           if (kind == 'done' && a['taskId'] is String && a['done'] is bool) {
             final t = await txn.task(a['taskId'] as String);
@@ -472,6 +482,7 @@ class PlannerStore extends ChangeNotifier {
             throw const FormatException('Unknown journal action');
           }
           await txn.setMeta(key, '1');
+          receipts[key] = '1';
         }
         accepted.add(id);
       }
@@ -530,7 +541,7 @@ class PlannerStore extends ChangeNotifier {
     for (final c in resettable) {
       final hour = c.resetHour!;
       final last = markers['lastReset_${c.id}'];
-      if (last == null || _dayKey(now, hour).compareTo(last) > 0) {
+      if (last == null || !_validDayKey(last) || _dayKey(now, hour).compareTo(last) > 0) {
         due = true;
         break;
       }
@@ -552,13 +563,14 @@ class PlannerStore extends ChangeNotifier {
 
   Future<List<Task>> _resetCategory(PlannerTxn txn, Category c, String day) async {
     final metaKey = 'lastReset_${c.id}';
-    final last = await txn.getMeta(metaKey);
+    final raw = await txn.getMeta(metaKey);
+    final last = raw != null && _validDayKey(raw) ? raw : null;
     if (last != null && day.compareTo(last) <= 0) return [];
     await txn.setMeta(metaKey, day);
+    // Without a trustworthy prior day, initialize without changing tasks.
     if (last == null) return [];
     final changed = <Task>[];
-    for (final t in await txn.tasks()) {
-      if (t.categoryId != c.id) continue;
+    for (final t in await txn.tasksInCategory(c.id)) {
       if (t.isDone) {
         changed.add(t.copyWith(isDone: false));
       } else if (!c.carryOver && c.id != 'tasks') {
@@ -579,7 +591,7 @@ class PlannerStore extends ChangeNotifier {
       for (final c in resettable) {
         final hour = c.resetHour!;
         final last = markers['lastReset_${c.id}'];
-        if (last == null || _dayKey(now, hour).compareTo(last) > 0) {
+        if (last == null || !_validDayKey(last) || _dayKey(now, hour).compareTo(last) > 0) {
           await onResume();
           return;
         }
@@ -644,18 +656,22 @@ class PlannerStore extends ChangeNotifier {
     try {
       await _reconcile();
       await _reconcileNativeActions();
+      await _reload();
     } catch (e, st) {
       // Work above may already be committed. Do not tell the caller it failed
       // or replace native state with an un-reconciled snapshot.
       _syncPending = true;
       operationError = 'Saved locally. Widget sync will retry.';
       _report('post-mutation reconcile', e, st);
-      await _reload();
+      try {
+        await _reload();
+      } catch (reloadError, reloadStack) {
+        _report('post-commit reload', reloadError, reloadStack);
+      }
       await _checkpoint();
       notifyListeners();
       return;
     }
-    await _reload();
     final backedUp = await _checkpoint();
     notifyListeners();
     await _publish(backedUp: backedUp);
@@ -716,9 +732,11 @@ class PlannerStore extends ChangeNotifier {
   }
 
   Future<void> toggleTask(String id) => _apply(() async {
-        final ti = tasks.indexWhere((t) => t.id == id);
+        // A later queued swipe may already hide this row from the UI.
+        // Mutation order must use canonical data, not the optimistic view.
+        final ti = _tasks.indexWhere((t) => t.id == id);
         if (ti < 0) return;
-        final t = tasks[ti];
+        final t = _tasks[ti];
         final updated = t.copyWith(isDone: !t.isDone);
         await _db.saveTasks([updated]);
         await _syncReminder(updated);
@@ -735,14 +753,16 @@ class PlannerStore extends ChangeNotifier {
     // Taken when the tap happens, not when the queue gets to it, so a slow
     // write can't stretch the window between two taps.
     final submitted = _now();
-    final key = [
+    // Encode separate fields, not a delimiter-joined string: user text and
+    // tags can contain any delimiter (including the old pipe separator).
+    final key = jsonEncode([
       categoryId,
       title.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase(),
       important,
       due?.millisecondsSinceEpoch,
       reminderAt?.millisecondsSinceEpoch,
       tag,
-    ].join('|');
+    ]);
     return _apply(() async {
         final prev = _lastAddAt;
         if (prev != null &&
@@ -788,9 +808,11 @@ class PlannerStore extends ChangeNotifier {
     String? tag,
   }) =>
       _apply(() async {
-        final ti = tasks.indexWhere((t) => t.id == id);
+        // A later queued swipe may already hide this row from the UI.
+        // Mutation order must use canonical data, not the optimistic view.
+        final ti = _tasks.indexWhere((t) => t.id == id);
         if (ti < 0) return;
-        final t = tasks[ti];
+        final t = _tasks[ti];
         if (title.trim().isEmpty || !categories.any((c) => c.id == categoryId)) {
           throw ArgumentError('Invalid task or list');
         }
@@ -951,7 +973,7 @@ class PlannerStore extends ChangeNotifier {
           final day = _dayKey(_now(), resetHour);
           final previous = await txn.getMeta('lastReset_$id');
           await txn.setMeta('lastReset_$id',
-              previous != null && previous.compareTo(day) > 0 ? previous : day);
+              previous != null && _validDayKey(previous) && previous.compareTo(day) > 0 ? previous : day);
         }
         });
       });

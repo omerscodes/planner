@@ -8,6 +8,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import org.json.JSONObject
@@ -16,6 +19,7 @@ import java.util.UUID
 /** One-shot, best-effort reminders; no exact-alarm permission required. */
 object ReminderScheduler {
     const val ACTION = "com.planner.app.action.REMINDER"
+    const val ACTION_CANCEL_RETRY = "com.planner.app.action.REMINDER_CANCEL_RETRY"
     const val EXTRA_ID = "task_id"
     const val EXTRA_TOKEN = "token"
     const val CHANNEL_ID = "planner_reminders_channel"
@@ -24,12 +28,19 @@ object ReminderScheduler {
     // is queried. Persist just task IDs and a privacy bit until explicit cleanup.
     // Kept outside the pending alarm table, whose records are one-shot.
     private const val POSTED_PREFS = "planner_posted_reminders"
+    // Android 11 may accept cancel() before its asynchronously enqueued
+    // notification actually posts. Keep a private durable cancellation intent
+    // until a bounded follow-up has removed the notice, including after death.
+    private const val CANCEL_PREFS = "planner_reminder_cancellations"
+    private val cancelHandler by lazy { Handler(Looper.getMainLooper()) }
+    private val cancelling = mutableMapOf<String, String>()
     private const val NOTIF_ID = 4202
     private const val MAX_LATE_MS = 24L * 60 * 60 * 1000
     private const val RETRY_MS = 15L * 60 * 1000
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun postedPrefs(ctx: Context) = ctx.getSharedPreferences(POSTED_PREFS, Context.MODE_PRIVATE)
+    private fun cancelPrefs(ctx: Context) = ctx.getSharedPreferences(CANCEL_PREFS, Context.MODE_PRIVATE)
     fun count(ctx: Context): Int = prefs(ctx).all.size
 
     private fun pending(ctx: Context, id: String, token: String): PendingIntent {
@@ -85,12 +96,92 @@ object ReminderScheduler {
         arm(ctx, id, saved, atMillis)
     }
 
+    private fun hasNotice(ctx: Context, id: String): Boolean =
+        ctx.getSystemService(NotificationManager::class.java).activeNotifications.any {
+            it.tag == id && it.id == NOTIF_ID
+        }
+
+    private fun cancellationAlarm(ctx: Context): PendingIntent = PendingIntent.getBroadcast(
+        ctx, 0, Intent(ctx, ReminderReceiver::class.java).setAction(ACTION_CANCEL_RETRY),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun guardCancellationRecovery(ctx: Context) {
+        // In-process retries are prompt. This best-effort inexact alarm is a
+        // fallback if Android kills the process before the retries finish.
+        val manager = ctx.getSystemService(AlarmManager::class.java)
+        val pending = cancellationAlarm(ctx)
+        if (cancelPrefs(ctx).all.isEmpty()) manager.cancel(pending)
+        else manager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            SystemClock.elapsedRealtime() + 30_000, pending)
+    }
+
+    private fun startCancellation(ctx: Context, id: String) {
+        if (cancelling.containsKey(id)) return
+        val ticket = UUID.randomUUID().toString()
+        cancelling[id] = ticket
+        val app = ctx.applicationContext
+        for (delay in listOf(250L, 750L, 1500L, 3000L, 4000L)) {
+            cancelHandler.postDelayed({
+                PlannerRefresh.attempt("notification cancellation retry") {
+                    retryCancellation(app, id, ticket, delay == 4000L)
+                }
+            }, delay)
+        }
+    }
+
+    @Synchronized
+    private fun retryCancellation(ctx: Context, id: String, ticket: String, last: Boolean) {
+        // A new reminder may reuse the same task ID. An old delayed callback
+        // must never cancel that newly delivered notification.
+        if (cancelling[id] != ticket || !cancelPrefs(ctx).contains(id)) return
+        try {
+            NotificationManagerCompat.from(ctx).cancel(id, NOTIF_ID)
+            if (last && !hasNotice(ctx, id)) {
+                check(cancelPrefs(ctx).edit().remove(id).commit())
+            }
+        } finally {
+            if (last) {
+                cancelling.remove(id)
+                PlannerRefresh.attempt("notification cancellation recovery alarm") { guardCancellationRecovery(ctx) }
+            }
+        }
+    }
+
+    @Synchronized
+    fun retryPendingCancellations(ctx: Context) {
+        for (id in cancelPrefs(ctx).all.keys) {
+            // A process could die between recording intent and retiring the old
+            // delivery index. Complete that retirement before retrying.
+            val posted = postedPrefs(ctx)
+            if (posted.contains(id)) check(posted.edit().remove(id).commit())
+            NotificationManagerCompat.from(ctx).cancel(id, NOTIF_ID)
+            startCancellation(ctx, id)
+        }
+        PlannerRefresh.attempt("notification cancellation recovery alarm") { guardCancellationRecovery(ctx) }
+    }
+
+    private fun supersedeCancellation(ctx: Context, id: String) {
+        if (cancelPrefs(ctx).contains(id)) {
+            check(cancelPrefs(ctx).edit().remove(id).commit())
+            cancelling.remove(id)
+            PlannerRefresh.attempt("notification cancellation recovery alarm") { guardCancellationRecovery(ctx) }
+        }
+    }
+
     @Synchronized
     fun dismissPosted(ctx: Context, id: String) {
-        // Cancel by stable ID even when Android has not finished posting yet.
-        NotificationManagerCompat.from(ctx).cancel(id, NOTIF_ID)
         val posted = postedPrefs(ctx)
-        if (posted.contains(id)) check(posted.edit().remove(id).commit())
+        val pending = cancelPrefs(ctx)
+        val tracked = posted.contains(id) || pending.contains(id) || hasNotice(ctx, id)
+        if (tracked) {
+            check(pending.edit().putBoolean(id, true).commit())
+            if (posted.contains(id)) check(posted.edit().remove(id).commit())
+            startCancellation(ctx, id)
+            PlannerRefresh.attempt("notification cancellation recovery alarm") { guardCancellationRecovery(ctx) }
+        }
+        // Request cancellation immediately too, not solely via delayed work.
+        NotificationManagerCompat.from(ctx).cancel(id, NOTIF_ID)
     }
 
     @Synchronized
@@ -103,7 +194,7 @@ object ReminderScheduler {
         for (notice in manager.activeNotifications) {
             if (notice.id == NOTIF_ID && notice.tag != null &&
                 (!privateOnly || notice.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString() != "Task reminder")) {
-                manager.cancel(notice.tag, notice.id)
+                dismissPosted(ctx, notice.tag)
             }
         }
     }
@@ -127,6 +218,7 @@ object ReminderScheduler {
      * indefinitely). Never recreate an already delivered past reminder. */
     @Synchronized
     fun reconcile(ctx: Context, records: List<Map<String, Any>>) {
+        if (cancelPrefs(ctx).all.isNotEmpty()) retryPendingCancellations(ctx)
         val expected = records.associateBy { it["id"] as String }
         prefs(ctx).all.keys.filter { it !in expected }.forEach { cancel(ctx, it) }
         // Unlike activeNotifications, the delivery index includes notices that
@@ -135,7 +227,7 @@ object ReminderScheduler {
         val manager = ctx.getSystemService(NotificationManager::class.java)
         for (notice in manager.activeNotifications) {
             if (notice.id == NOTIF_ID && notice.tag != null && notice.tag !in expected) {
-                manager.cancel(notice.tag, notice.id)
+                dismissPosted(ctx, notice.tag)
             }
         }
         val now = System.currentTimeMillis()
@@ -172,6 +264,7 @@ object ReminderScheduler {
     /** Restore alarms after reboot, app update or changes to system time. */
     @Synchronized
     fun rescheduleAll(ctx: Context) {
+        if (cancelPrefs(ctx).all.isNotEmpty()) retryPendingCancellations(ctx)
         val now = System.currentTimeMillis()
         for ((id, raw) in prefs(ctx).all) {
             try {
@@ -253,7 +346,7 @@ object ReminderScheduler {
             PendingIntent.getActivity(ctx, 2, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
         val shownTitle = if (state.optBoolean("hideTaskTitles")) "Task reminder"
-            else task.optString("title", "Task reminder")
+            else PlannerStorage.externalText(task.optString("title", "Task reminder"))
         val n = NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_planner)
             .setContentTitle("Reminder")
@@ -271,6 +364,7 @@ object ReminderScheduler {
         // Record before enqueuing, not after consuming the alarm. A cancelled
         // or privacy-redacted task can now remove even an in-flight notice.
         // No reminder text, date or other content is stored in this index.
+        supersedeCancellation(ctx, id)
         check(postedPrefs(ctx).edit().putBoolean(id, shownTitle != "Task reminder").commit())
         NotificationManagerCompat.from(ctx).notify(id, NOTIF_ID, n)
         check(prefs(ctx).edit().remove(id).commit())
