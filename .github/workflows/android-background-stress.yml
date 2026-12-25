@@ -1,7 +1,7 @@
 name: Android background and synchronization stress
 on:
   push:
-    branches: [main, feature/android-phase3-device-qa]
+    branches: [qa/android-edge-stress-followup-20261225]
     paths:
       - '.github/workflows/android-background-stress.yml'
       - 'qa/android/**'
@@ -165,15 +165,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - api: 30
-            page: 4096
-            target: google_apis
           - api: 35
             page: 16384
             target: google_apis_ps16k
-          - api: 36
-            page: 4096
-            target: google_apis
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

@@ -245,9 +245,13 @@ class Stress:
     def idle(self):
         # Both system state and actual delivered notification must be verified.
         adb("shell", "dumpsys", "battery", "unplug")
-        adb("shell", "cmd", "power", "set-mode", "1")
-        require(adb("shell", "settings", "get", "global", "low_power").stdout.strip() == b"1",
-                "Battery saver not active")
+        # BatteryService and PowerManager propagate the unplug event
+        # asynchronously after a reboot. Reissue the request until the actual
+        # state changes; never treat the shell command's exit code as proof.
+        def battery_saver_active():
+            adb("shell", "cmd", "power", "set-mode", "1")
+            return adb("shell", "settings", "get", "global", "low_power").stdout.strip() == b"1"
+        wait_until(battery_saver_active, "battery saver active", 30)
         adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
         self.file("force-idle.txt", "shell", "cmd", "deviceidle", "force-idle")
         wait_until(lambda: adb("shell", "cmd", "deviceidle", "get", "deep").stdout.strip() == b"IDLE",
@@ -311,6 +315,7 @@ class Stress:
             native_error = str(exc)
             self.result["nativeError"] = native_error
             print("Native suite failed; still running independent lifecycle suite:", native_error, flush=True)
+        self.file("pre-reboot-native-logcat.txt", "logcat", "-d", "-v", "threadtime", check=False)
         # Reset QA fixture only. Actual Flutter app must seed its own SQLite.
         adb("shell", "pm", "clear", PACKAGE)
         if notification_permission_required(actual_api):

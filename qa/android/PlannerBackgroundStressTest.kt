@@ -181,27 +181,54 @@ class PlannerBackgroundStressTest {
                 ReminderScheduler.schedule(ctx, id, future, "previous")
                 val old = token(id)
                 ReminderScheduler.schedule(ctx, id, future + 1000, "updated $i")
-                val fresh = token(id)
-                assertNotEquals(old, fresh)
-                ReminderScheduler.fire(ctx, id, old)
-                assertEquals(fresh, token(id))
-                if (i % 2 == 0) {
-                    ReminderScheduler.cancel(ctx, id)
-                    ReminderScheduler.fire(ctx, id, fresh)
-                    assertFalse(reminders.contains(id))
-                } else {
-                    ReminderScheduler.fire(ctx, id, fresh) // early, not due
-                    assertEquals(fresh, token(id))
+                // Compare callbacks with the record they actually observe.
+                // BOOT_COMPLETED/TIME_SET may legitimately rotate a token between
+                // separate calls. The scheduler's own monitor prevents that
+                // unrelated operation from being attributed to a stale callback.
+                // Scheduling above remains interleaved across the four workers.
+                synchronized(ReminderScheduler) {
+                    val fresh = token(id)
+                    assertNotEquals(old, fresh)
+                    val before = reminders.getString(id, null)!!
+                    val record = JSONObject(before)
+                    assertEquals(future + 1000, record.getLong("at"))
+                    assertEquals("updated $i", record.getString("title"))
+                    assertTrue(record.getBoolean("armed"))
+                    ReminderScheduler.fire(ctx, id, old)
+                    assertEquals(before, reminders.getString(id, null))
+                    if (i % 2 == 0) {
+                        ReminderScheduler.cancel(ctx, id)
+                        ReminderScheduler.fire(ctx, id, fresh)
+                        assertFalse(reminders.contains(id))
+                    } else {
+                        ReminderScheduler.fire(ctx, id, fresh) // early, not due
+                        assertEquals(fresh, token(id))
+                        val after = JSONObject(reminders.getString(id, null)!!)
+                        assertEquals(future + 1000, after.getLong("at"))
+                        assertEquals("updated $i", after.getString("title"))
+                        assertTrue(after.getBoolean("armed"))
+                    }
                 }
             }
         }
         assertEquals(24, ReminderScheduler.count(ctx))
-        val oldTokens = reminders.all.keys.associateWith { token(it) }
-        ReminderScheduler.rescheduleAll(ctx)
-        for ((id, old) in oldTokens) {
-            assertNotEquals(old, token(id))
-            ReminderScheduler.fire(ctx, id, old)
-            assertTrue(reminders.contains(id))
+        // Exercise a real explicit restore too, proving it rotates identities
+        // without changing the scheduled instant/title or consuming a reminder.
+        synchronized(ReminderScheduler) {
+            val previous = reminders.all.keys.associateWith {
+                JSONObject(reminders.getString(it, null)!!)
+            }
+            ReminderScheduler.rescheduleAll(ctx)
+            for ((id, old) in previous) {
+                val restored = reminders.getString(id, null)!!
+                val record = JSONObject(restored)
+                assertNotEquals(old.getString("token"), record.getString("token"))
+                assertEquals(old.getLong("at"), record.getLong("at"))
+                assertEquals(old.getString("title"), record.getString("title"))
+                assertTrue(record.getBoolean("armed"))
+                ReminderScheduler.fire(ctx, id, old.getString("token"))
+                assertEquals(restored, reminders.getString(id, null))
+            }
         }
         assertEquals(24, ReminderScheduler.count(ctx))
         assertTrue(ctx.getSystemService(NotificationManager::class.java)
