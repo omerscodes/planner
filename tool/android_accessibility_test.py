@@ -93,9 +93,22 @@ try:
     root = ui.wait_for("Important Tasks")
     ui.tap(named(root, "Add task"))
     ui.stage = "font-200-percent-add"
-    ui.wait_for("Task title", "Tag (optional)")
+    # UIAutomator's XML format does not export AccessibilityNodeInfo.hintText.
+    # Flutter tests independently check accessible names on these text fields.
+    editor = ui.wait_for("Set due date", "Set reminder", "Add task")
+    fields = sorted(
+        (n for n in app_nodes(editor) if n.get("class") == "android.widget.EditText"),
+        key=lambda n: bounds(n)[1],
+    )
+    if len(fields) != 2 or any(
+        n.get("focusable") != "true" or n.get("enabled") != "true" for n in fields
+    ):
+        raise RuntimeError("Expected two visible, enabled and focusable editor fields")
+    for i, field in enumerate(fields, 1):
+        check_target(field, f"Large-text editor field {i}")
+    check_target(named(editor, "Add task"), "Large-text submit")
     ui.shot("font-200-percent-task-editor")
-    note("200 percent task editor visible")
+    note("200 percent task editor visible; input semantics verified by Flutter tests")
     result = {"status": "passed", "checks": checks}
     (OUT / "accessibility-result.json").write_text(json.dumps(result, indent=2))
 finally:

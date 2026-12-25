@@ -194,6 +194,13 @@ void main() {
     await mount(tester, store, scale: 2, size: const Size(320, 640), sheet: (c) => showQuickAddSheet(c, store));
     expect(find.text('Task title'), findsOneWidget);
     expect(find.text('Tag (optional)'), findsOneWidget);
+    final fields = find.byType(TextField);
+    expect(fields, findsNWidgets(2));
+    for (final (index, label) in ['Task title', 'Tag (optional)'].indexed) {
+      final data = tester.getSemantics(fields.at(index)).getSemanticsData();
+      expect('${data.label} ${data.hint}', contains(label),
+          reason: 'Input must expose its name in the Flutter accessibility tree');
+    }
     await tester.ensureVisible(find.widgetWithText(FilledButton, 'Add task'));
     await tester.tap(find.widgetWithText(FilledButton, 'Add task'));
     await tester.pumpAndSettle();
