@@ -20,7 +20,7 @@ def copy_dir(a: pathlib.Path, b: pathlib.Path) -> None:
 
 
 # 1) Dart side -------------------------------------------------------------
-for name in ("lib", "test"):
+for name in ("lib", "test", "assets"):
     target = app / name
     if target.exists():
         shutil.rmtree(target)
@@ -41,6 +41,12 @@ for pattern in ("kotlin/**/MainActivity.kt", "java/**/MainActivity.*"):
     for f in main.glob(pattern):
         f.unlink()  # template activity lives in another package
 copy_dir(src / "android/app/src/main/kotlin", main / "kotlin")
+# Flutter's generated template supplies Flutter-logo density PNGs. Planner's
+# adaptive icon covers all supported Android versions, but these otherwise
+# survive as unused fallback artwork in the APK/AAB. Remove the template
+# drawables and install Planner's own unqualified fallback too.
+for f in (main / "res").glob("mipmap-*/ic_launcher.png"):
+    f.unlink()
 copy_dir(src / "android/app/src/main/res", main / "res")
 # Flutter generates Gradle files afresh, so copy and attach our small
 # release-only R8 rule file rather than relying on a developer's local project.
@@ -81,9 +87,12 @@ if "androidx.test.runner.AndroidJUnitRunner" not in text:
     text, n = re.subn(r"(defaultConfig\s*\{)", rf"\1\n        {runner}", text, count=1)
     if n != 1:
         sys.exit("defaultConfig not found")
-if "core-ktx" not in text:
+# The app directly uses core's Java-compatible APIs, not KTX extensions.
+# Keep the exact reviewed version; KTX may still be needed transitively.
+text = text.replace('androidx.core:core-ktx:1.13.1', 'androidx.core:core:1.13.1')
+if "androidx.core:core:" not in text:
     kts = gradle.suffix == ".kts"
-    dep = 'implementation("androidx.core:core-ktx:1.13.1")' if kts else "implementation 'androidx.core:core-ktx:1.13.1'"
+    dep = 'implementation("androidx.core:core:1.13.1")' if kts else "implementation 'androidx.core:core:1.13.1'"
     m = re.search(r"^dependencies\s*\{", text, re.M)
     if m:
         text = text[: m.end()] + f"\n    {dep}" + text[m.end():]

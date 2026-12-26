@@ -30,7 +30,7 @@ Prepared for the 1.0.0 launch candidate, English (United States). All content mu
 ## Owner inputs still required
 
 1. Approved public developer name and public support email.
-2. Approved app display name, package identity, launch pricing, intended audience and distribution markets.
+2. Approved app display name, package identity, launch pricing, intended audience and distribution markets; verify ownership and trademark/asset permissions in the [IP audit](../../docs/ANDROID_DEPENDENCY_IP_AUDIT.md).
 3. Accessible, reviewed public privacy-policy URL with no draft placeholders and matching in-app legal contact.
 4. Verified Play Console account, physical-device acceptance, production signing, final declarations and applicable testing/approval.
 

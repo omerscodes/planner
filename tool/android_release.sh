@@ -43,6 +43,12 @@ version="$(sed -n 's/^version: *\([^+]*\)+[0-9]*$/\1/p' pubspec.yaml)"
 code="$(sed -n 's/^version: *[^+]*+\([0-9]*\)$/\1/p' pubspec.yaml)"
 test -n "$version"; test -n "$code"
 flutter --version --machine > "$out/flutter-version.json"
+# Resolve the exact graph before building; the notice manifest is tied to the
+# checked-in Pub lock and SDK revision. Unknown dependencies require review.
+(cd android && PLANNER_MAVEN_INVENTORY="$out/maven-runtime.json" \
+    ./gradlew -I "$root/tool/security_dependencies.gradle" :app:plannerSecurityInventory)
+python3 "$root/tool/license_gate.py" "$root" pubspec.lock \
+  "$out/maven-runtime.json" "$out/flutter-version.json"
 bash "$root/tool/android_build_retry.sh" appbundle --release --no-pub --target-platform android-arm,android-arm64,android-x64
 aab="$app/build/app/outputs/bundle/release/app-release.aab"
 test -s "$aab"
@@ -82,6 +88,11 @@ if [[ "$mode" == qa ]]; then
     "$temp/split.apks" "$bundletool" "$out/size-report.json"
 fi
 cp "$aab" "$out/$filename.aab"
+license_args=(--archive "$out/$filename.aab")
+if [[ "$mode" == qa ]]; then license_args+=(--archive "$out/$filename.apk"); fi
+python3 "$root/tool/license_gate.py" "$root" pubspec.lock \
+  "$out/maven-runtime.json" "$out/flutter-version.json" "${license_args[@]}" \
+  --report "$out/license-audit.json"
 cp pubspec.lock "$out/pubspec.lock"
 flutter pub deps --style=compact > "$out/dependencies.txt"
 (cd "$out"; sha256sum "$filename".* > SHA256SUMS)

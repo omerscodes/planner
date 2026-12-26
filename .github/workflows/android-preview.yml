@@ -7,6 +7,7 @@ on:
     paths:
       - 'tool/android_preview.py'
       - 'lib/**'
+      - 'assets/**'
       - 'android/**'
       - 'pubspec.yaml'
       - 'tool/bootstrap_android.py'

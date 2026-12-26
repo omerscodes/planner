@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'palette.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'third_party_licenses.dart';
 import 'ui/home_page.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  registerPlannerLicenses();
   runApp(const PlannerApp());
 }
 

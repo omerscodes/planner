@@ -41,7 +41,7 @@
 - [ ] Repeat the 12-profile expanded compatibility matrix using fresh final-commit artifacts.
 - [x] Commit the generated dependency lockfile.
 - [x] Re-verify the locked build in CI.
-- [ ] Confirm third-party dependency notices and final release artifact contents.
+- [ ] Verify the reviewed third-party inventory and APK/AAB license gate on the final owner-signed build; complete outstanding IP ownership and trademark review ([audit](ANDROID_DEPENDENCY_IP_AUDIT.md)).
 - [ ] Actual Android phone: secure lock screen, Samsung/Pixel notification behavior, widget actions and app synchronization, reboot, battery saver/Doze, offline use, timezone/daily reset, permission denial, data recovery and upgrade.
 - [ ] Play Console pre-launch report and real Play-distributed installation.
 

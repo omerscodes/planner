@@ -7,6 +7,7 @@ on:
       - 'qa/android/**'
       - 'qa/dart/**'
       - 'lib/**'
+      - 'assets/**'
       - 'android/**'
       - 'pubspec.*'
   workflow_dispatch:

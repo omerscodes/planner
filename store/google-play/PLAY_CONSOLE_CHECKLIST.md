@@ -8,6 +8,7 @@ Prepared 25 December 2026. This is an owner-guided submission plan, not a claim 
 - [ ] Create/verify the developer account if needed. Complete identity, contact, registration and applicable trader/organization disclosures. For a new personal account, complete any Android device verification task using the Play Console Android app on a real phone.
 - [ ] Approve a public developer name and working support email. Use them consistently in the listing, privacy policy and in-app legal notice. Do not put credentials, passwords, ID documents or keystore secrets in chat or Git.
 - [ ] Confirm title and package identity. Proposed title: **Planner: Tasks & Widgets**. Current package ID: `com.planner.app`. Confirm that it is available/associated with your own Play app; do not change it casually after publishing. Do a name/trademark review; the title proposal is not legal clearance.
+- [ ] Complete owner/legal IP review in [Android dependency and IP audit](../../docs/ANDROID_DEPENDENCY_IP_AUDIT.md): copyright holder, source/design rights, name/logo/package clearance, and marketing typography/system imagery provenance. Check the new release license gate and Play SDK warnings.
 - [ ] Confirm launch pricing (proposed: free). Play does not allow an app that was already offered free to be switched to paid download; do not make this permanent decision without owner approval. Future billing would require separate development and policy review.
 
 ## B. Create the Play Console app and fill the listing

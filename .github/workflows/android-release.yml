@@ -4,6 +4,10 @@ on:
     branches: [main, feature/android-phase3-device-qa]
     paths:
       - 'lib/**'
+      - 'assets/**'
+      - 'docs/ANDROID_DEPENDENCY_INVENTORY.json'
+      - 'THIRD_PARTY_NOTICES.md'
+      - 'LICENSE'
       - 'test/**'
       - 'android/**'
       - 'tool/**'
@@ -80,11 +84,6 @@ jobs:
           flutter test test/performance_test.dart --reporter expanded | tee "$RUNNER_TEMP/qa-release/checkpoint-optimized.txt"
       - name: Build and validate test-signed Android App Bundle
         run: bash tool/android_release.sh qa "$RUNNER_TEMP/planner-release" "$RUNNER_TEMP/qa-release"
-      - name: Inventory resolved Android release runtime dependencies
-        working-directory: ${{ runner.temp }}/planner-release/android
-        env:
-          PLANNER_MAVEN_INVENTORY: ${{ runner.temp }}/qa-release/maven-runtime.json
-        run: ./gradlew -I "$GITHUB_WORKSPACE/tool/security_dependencies.gradle" :app:plannerSecurityInventory
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: planner-release-QA-DO-NOT-UPLOAD
@@ -115,6 +114,9 @@ jobs:
           path: ${{ runner.temp }}/qa
       - name: Scan exact dependency versions against OSV
         run: python3 tool/security_audit.py "$RUNNER_TEMP/qa/pubspec.lock" "$RUNNER_TEMP/qa/maven-runtime.json" "$RUNNER_TEMP/security/dependency-audit.json"
+      - name: Record upstream Maven version metadata (informational)
+        if: always()
+        run: python3 tool/license_metadata.py "$RUNNER_TEMP/qa/maven-runtime.json" "$RUNNER_TEMP/security/maven-version-metadata.json" docs/ANDROID_DEPENDENCY_INVENTORY.json
       - name: Scan checked-out source and reachable Git history for secrets
         if: always()
         run: |
@@ -217,6 +219,10 @@ jobs:
             echo "Set the real developer support contact in the app and privacy policy before Play signing."
             exit 1
           fi
+          if grep -Fq "const copyrightHolder = 'the Planner authors';" lib/legal.dart || grep -Fq 'the Planner authors' LICENSE; then
+            echo "Confirm the copyright holder and update in-app and repository notices before Play signing."
+            exit 1
+          fi
           flutter create --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/planner-upload"
           python3 tool/bootstrap_android.py . "$RUNNER_TEMP/planner-upload"
           cd "$RUNNER_TEMP/planner-upload"
@@ -229,6 +235,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/play-dependencies"
           ./gradlew -I "$GITHUB_WORKSPACE/tool/security_dependencies.gradle" :app:plannerSecurityInventory
           python3 "$GITHUB_WORKSPACE/tool/security_audit.py" ../pubspec.lock "$PLANNER_MAVEN_INVENTORY" "$RUNNER_TEMP/play-dependencies/dependency-audit.json"
+          flutter --version --machine > "$RUNNER_TEMP/play-dependencies/flutter-version.json"
+          python3 "$GITHUB_WORKSPACE/tool/license_gate.py" "$GITHUB_WORKSPACE" ../pubspec.lock "$PLANNER_MAVEN_INVENTORY" "$RUNNER_TEMP/play-dependencies/flutter-version.json"
       - name: Explicitly sign with owner-controlled upload key and audit
         env:
           PLAY_UPLOAD_KEYSTORE_B64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_B64 }}

@@ -1,33 +1,71 @@
-# Third-party notices
+# Third-party notices — Planner Android
 
-Planner is built on open-source software. These components are used under their own licenses. The app also lists them automatically under Settings > About and licenses (Flutter collects the full license texts at build time).
+Planner includes open-source components that retain their respective rights and
+licenses. The proprietary [Planner license](LICENSE) does not restrict rights
+granted by the separate third-party licenses.
 
-## Shipped in the app
-| Component | Use | License |
-|---|---|---|
-| Flutter framework and Dart SDK (Google, The Flutter Authors) | UI and runtime | BSD 3-Clause |
-| `sqflite` (Copyright (c) 2019, Alexandre Roux Tekartik) | Local database | BSD 2-Clause |
-| `path` (Dart project authors) | File paths | BSD 3-Clause |
-| Material Icons font (Google), bundled by Flutter | Icons | Apache License 2.0 |
-| AndroidX `core-ktx` and the Kotlin standard library (Google, JetBrains) | Android notifications and widgets | Apache License 2.0 |
+**Offline access to full notices:** Settings → About and licenses. Flutter
+collects the original Flutter framework, Dart/engine and Pub license texts into
+its bundled notice archive, and Planner registers the additional
+[Android Maven and icon license texts](assets/licenses/android_third_party.json)
+in the same screen. No Internet connection is required.
 
-## Used only to develop and test (not shipped)
-| Component | License |
+## Exact dependency inventory
+
+- [Human-readable package/version/license inventory](docs/ANDROID_DEPENDENCY_INVENTORY.md)
+- [Machine-readable inventory and upstream artifact evidence](docs/ANDROID_DEPENDENCY_INVENTORY.json)
+- [Full dependency, licensing and IP audit](docs/ANDROID_DEPENDENCY_IP_AUDIT.md)
+
+The Android runtime graph contains these direct and transitive families:
+
+| Component | License evidence |
 |---|---|
-| `flutter_test`, `flutter_lints` | BSD 3-Clause |
-| `sqflite_common_ffi` (Tekartik) | BSD 2-Clause |
-| Inter typeface (Rasmus Andersson), used only to draw the preview images in `screenshots/` | SIL Open Font License 1.1 |
+| Flutter framework and SDK (including embedded Dart runtime) | BSD-3-Clause for Flutter framework; SDK-provided full engine notice manifest contains separate license terms for its included components. |
+| Dart packages (characters, collection, crypto, meta, path, platform, vector_math and others) | Resolved package LICENSE files; generally BSD-3-Clause. Exact license per package is in the inventory. |
+| Material color utilities | Apache-2.0. |
+| Sqflite plugin family | BSD-2-Clause; Copyright (c) 2019, Alexandre Roux Tekartik. Includes Android implementation and shared database APIs. |
+| Synchronized | MIT; Copyright (c) 2016, Alexandre Roux Tekartik. |
+| AndroidX, Kotlin, Kotlin coroutines, JetBrains annotations, ReLinker, JSpecify | Apache-2.0 per exact Maven POMs. |
+| Guava ListenableFuture 1.0 | Apache-2.0; inherits Guava parent license. Copyright (C) 2007 The Guava Authors. |
+| Material Icons font (Google LLC) | Apache-2.0. Embedded font notice: Copyright 2019 Google LLC. All Rights Reserved. Flutter subsets the font for release. |
+| Material Design star vector (Google) | Apache-2.0; adapted fill color and path representation in Planner. |
 
-## Not redistributed
-Apple frameworks (SwiftUI, WidgetKit, ActivityKit, App Intents, UserNotifications) and Android platform APIs are used through the operating system and are governed by Apple's and Google's developer terms.
+Apache-2.0 redistribution terms and all identified separate license texts
+are retained; see the full asset and the original upstream notice collection.
+The exact bundled Flutter notice archive includes additional permissive and
+multi-license SDK entries, including ICU/Unicode terms and Apache-2.0 with LLVM
+exceptions. Its complete text is retained rather than replaced by this table.
+The Android system provides its SQLite implementation and platform UI/fonts;
+these system components are not separately packaged by Planner. SQLite's
+core source code is dedicated to the public domain; see [upstream](https://www.sqlite.org/copyright.html).
+Dev-only SQLite FFI package includes its own MIT/BSD terms, listed in the
+inventory. Development/test tools and other-platform plugins are shown
+separately; a notice in the conservative Flutter collection is not proof
+that code from every package is included in the Android binary.
 
-## Original work
-The app code, the app icon (a white check mark on a purple tile) and the preview images were created for this project. The reference images you supplied remain your property.
+## Artwork and other-platform material
 
-## Checks done (26 Nov 2026)
-- Licenses of `sqflite`, `sqflite_common_ffi` (BSD-2-Clause) were read on pub.dev. The others in the tables are from general knowledge; re-check them when you change versions (`flutter pub deps` lists the full tree, and the in-app licenses page lists everything that ships).
-- BSD licenses require the copyright notice and disclaimer to travel with binary copies. The in-app page (Settings > About and licenses) does that.
-- The star icon (`ic_star.xml`) uses the Material Design star outline, which is Apache License 2.0.
-- SF Symbols `checklist` and `checkmark` appear only inside the iPhone widget and Live Activity screens. Apple permits SF Symbols in app UI, but not in an app icon or logo; the app icon here is a custom drawing.
-- No fonts, photos, audio or third-party artwork are bundled. The app uses each phone's system font.
-- Store screenshots must be real captures from a device. The images in `screenshots/` are illustrations and imitate system screens, so don't upload them to a store.
+Planner's checkmark icon and geometric UI paths were created for this project
+according to project history; the identity and rights of the actual copyright
+holder, source/design ownership, and title/logo trademark clearance require
+owner confirmation. The known Material artwork is separately attributed above.
+The store pack uses emulator captures and original layout artwork; verify the
+provenance of promotional typography and incidental system imagery before
+publication. The Android release ships no separate stock photos, audio,
+video, or text-font files. The Material icon font is explicitly bundled.
+
+Apple frameworks and system SF Symbols concern the separate iOS design, not
+the Android release; confirm their terms before an iOS release.
+
+## Sources
+
+- [Flutter licensing FAQ](https://docs.flutter.dev/resources/faq)
+- [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
+- [Material Icons upstream license](https://github.com/google/material-design-icons/blob/master/LICENSE)
+- [Guava upstream project license](https://github.com/google/guava/blob/master/LICENSE)
+- [Google Play intellectual property policy](https://support.google.com/googleplay/android-developer/answer/9888072)
+
+Re-review licenses and security advisories whenever the lockfile, resolved
+Maven graph, SDK/engine or artwork changes. The release gate requires an
+updated reviewed inventory, including matching packaged notice bytes. This
+document is a technical attribution record, not legal clearance.
