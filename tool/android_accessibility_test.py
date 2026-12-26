@@ -54,6 +54,10 @@ def wait_for_home_controls():
     # The home labels can exist while Flutter's FAB is still in its entrance
     # animation, and UIAutomator can briefly return a zero-sized semantics
     # node. Wait for a fresh visible target; never accept a sub-48dp one later.
+    root = ui.wait_for("Important Tasks")
+    keep = named(root, "Keep examples")
+    if keep is not None:
+        ui.tap(keep)
     root = ui.wait_for("Important Tasks", "Submit project proposal")
     deadline = time.monotonic() + 15
     while True:
@@ -103,7 +107,7 @@ try:
     check_target(named(root, "Settings"), "Large-text settings")
     ui.tap(named(root, "Settings"))
     ui.stage = "font-200-percent-settings"
-    ui.wait_for("Settings", "Accent colour")
+    ui.wait_for("Settings", "Widget and lock-screen setup")
     ui.shot("font-200-percent-settings")
     note("200 percent settings visible")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
@@ -113,6 +117,11 @@ try:
     ui.stage = "font-200-percent-add"
     # UIAutomator's XML format does not export AccessibilityNodeInfo.hintText.
     # Flutter tests independently check accessible names on these text fields.
+    ui.wait_for("New task")
+    # With the 200% text setting, the keyboard plus the explicit editor title
+    # can cover lower controls. Close only the visible keyboard, not the sheet.
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method").stdout.decode(errors="replace"):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
     editor = ui.wait_for("Set due date", "Set reminder", "Add task")
     fields = sorted(
         (n for n in app_nodes(editor) if n.get("class") == "android.widget.EditText"),

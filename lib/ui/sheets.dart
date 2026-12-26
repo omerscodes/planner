@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../format.dart';
 import '../legal.dart';
+import '../lock_screen.dart';
 import '../models.dart';
 import '../palette.dart';
 import '../store.dart';
@@ -12,19 +13,20 @@ import 'home_page.dart';
 import 'privacy_policy.dart';
 
 Future<String?> promptText(BuildContext context,
-    {required String title, String initial = ''}) async {
+    {required String title, String initial = '', int maxLength = 40}) async {
   final r = await showDialog<String>(
     context: context,
-    builder: (_) => _TextPrompt(title: title, initial: initial),
+    builder: (_) => _TextPrompt(title: title, initial: initial, maxLength: maxLength),
   );
   final v = r?.trim();
   return (v == null || v.isEmpty) ? null : v;
 }
 
 class _TextPrompt extends StatefulWidget {
-  const _TextPrompt({required this.title, required this.initial});
+  const _TextPrompt({required this.title, required this.initial, required this.maxLength});
   final String title;
   final String initial;
+  final int maxLength;
 
   @override
   State<_TextPrompt> createState() => _TextPromptState();
@@ -40,6 +42,17 @@ class _TextPromptState extends State<_TextPrompt> {
     super.dispose();
   }
 
+  String? _error;
+
+  void _submit() {
+    final value = _controller.text.trim();
+    if (value.isEmpty) {
+      setState(() => _error = 'Enter a name');
+      return;
+    }
+    Navigator.pop(context, value);
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text(widget.title),
@@ -49,28 +62,42 @@ class _TextPromptState extends State<_TextPrompt> {
         child: TextField(
           controller: _controller,
           autofocus: true,
-          decoration: InputDecoration(label: ExcludeSemantics(child: Text(widget.title))),
-          maxLength: 40,
+          decoration: InputDecoration(label: ExcludeSemantics(child: Text(widget.title)), errorText: _error),
+          maxLength: widget.maxLength,
           textCapitalization: TextCapitalization.sentences,
-          onSubmitted: (v) => Navigator.pop(context, v),
+          onChanged: (_) { if (_error != null) setState(() => _error = null); },
+          onSubmitted: (_) => _submit(),
         ),
       ),
     ),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-      TextButton(onPressed: () => Navigator.pop(context, _controller.text), child: const Text('Save')),
+      TextButton(onPressed: _submit, child: const Text('Save')),
     ],
   );
 }
 
+Future<void> showAddList(BuildContext context, PlannerStore store) async {
+  final value = await promptText(context, title: 'New list', maxLength: 30);
+  if (value == null || !context.mounted) return;
+  try {
+    await store.addCategory(value);
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('List added: $value')));
+  } catch (_) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not add list. Please try again.')));
+  }
+}
+
 // ------------------------------------------------------- quick add / edit
 
-Future<void> showQuickAddSheet(BuildContext context, PlannerStore store) =>
+Future<void> showQuickAddSheet(BuildContext context, PlannerStore store, {String? categoryId}) =>
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _TaskSheet(store: store),
+      builder: (_) => _TaskSheet(store: store, categoryId: categoryId),
     );
 
 Future<void> showEditTaskSheet(
@@ -83,15 +110,16 @@ Future<void> showEditTaskSheet(
     );
 
 class _TaskSheet extends StatefulWidget {
-  const _TaskSheet({required this.store, this.editing});
+  const _TaskSheet({required this.store, this.editing, this.categoryId});
   final PlannerStore store;
   final Task? editing;
+  final String? categoryId;
 
   @override
   State<_TaskSheet> createState() => _TaskSheetState();
 }
 
-class _TaskSheetState extends State<_TaskSheet> {
+class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
   late final TextEditingController _title;
   late final TextEditingController _tag;
   late String _categoryId;
@@ -100,6 +128,7 @@ class _TaskSheetState extends State<_TaskSheet> {
   DateTime? _rem;
   String? _error;
   bool _saving = false;
+  AndroidSurfaceStatus? _status;
 
   @override
   void initState() {
@@ -107,14 +136,28 @@ class _TaskSheetState extends State<_TaskSheet> {
     final e = widget.editing;
     _title = TextEditingController(text: e?.title ?? '');
     _tag = TextEditingController(text: e?.tagLabel ?? '');
-    _categoryId = e?.categoryId ?? 'tasks';
+    _categoryId = e?.categoryId ?? widget.categoryId ?? 'tasks';
     _important = e?.isImportant ?? false;
     _due = e?.dueDate;
     _rem = e?.reminderAt;
+    WidgetsBinding.instance.addObserver(this);
+    if (_rem != null) _refreshStatus();
+  }
+
+  Future<void> _refreshStatus() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    final value = await widget.store.surfaceStatus();
+    if (mounted) setState(() => _status = value);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _rem != null) _refreshStatus();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _title.dispose();
     _tag.dispose();
     super.dispose();
@@ -168,6 +211,7 @@ class _TaskSheetState extends State<_TaskSheet> {
       _rem = at;
       _error = null;
     });
+    await _refreshStatus();
   }
 
   Future<void> _submit() async {
@@ -178,6 +222,10 @@ class _TaskSheetState extends State<_TaskSheet> {
     final e = widget.editing;
     if (rem != null && !rem.isAfter(DateTime.now()) && rem != e?.reminderAt) {
       setState(() => _error = 'Pick a time in the future');
+      return;
+    }
+    if (!widget.store.categories.any((c) => c.id == _categoryId)) {
+      setState(() { _categoryId = 'tasks'; _error = 'That list is no longer available. Choose a list and save again.'; });
       return;
     }
     final tag = _tag.text.trim().isEmpty ? null : _tag.text.trim();
@@ -203,7 +251,15 @@ class _TaskSheetState extends State<_TaskSheet> {
         tag: tag,
       );
     }
-    if (mounted) Navigator.pop(context);
+    if (mounted) {
+      // Request notification permission only for an explicit new reminder,
+      // not on background synchronization or unrelated edits.
+      if (defaultTargetPlatform == TargetPlatform.android && rem != null &&
+          rem != e?.reminderAt && rem.isAfter(DateTime.now())) {
+        await widget.store.requestNotifications();
+      }
+      if (mounted) Navigator.pop(context);
+    }
     } catch (_) {
       if (mounted) setState(() => _error = 'Could not save task. Please try again.');
     } finally {
@@ -222,16 +278,20 @@ class _TaskSheetState extends State<_TaskSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Semantics(header: true, child: Text(editing ? 'Edit task' : 'New task',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: t.text))),
           MergeSemantics(
             child: Semantics(
               label: 'Task title',
               child: TextField(
                 controller: _title,
-                autofocus: true,
+                autofocus: !editing,
+                enabled: !_saving,
                 maxLength: 120,
                 textInputAction: TextInputAction.done,
                 textCapitalization: TextCapitalization.sentences,
-                onSubmitted: (_) => _submit(),
+                onSubmitted: (_) => FocusScope.of(context).unfocus(),
+                onChanged: (_) { if (_error != null) setState(() => _error = null); },
                 style: TextStyle(fontSize: 18, color: t.text),
                 decoration: InputDecoration(
                   label: const ExcludeSemantics(child: Text('Task title')),
@@ -249,6 +309,7 @@ class _TaskSheetState extends State<_TaskSheet> {
               label: 'Tag (optional)',
               child: TextField(
                 controller: _tag,
+                enabled: !_saving,
                 maxLength: 20,
                 style: TextStyle(fontSize: 14, color: t.text),
                 decoration: InputDecoration(
@@ -262,6 +323,7 @@ class _TaskSheetState extends State<_TaskSheet> {
             ),
           ),
           const SizedBox(height: 4),
+          Text('List', style: TextStyle(color: t.subtext)),
           Wrap(
             spacing: 8,
             runSpacing: 4,
@@ -270,7 +332,7 @@ class _TaskSheetState extends State<_TaskSheet> {
                 ChoiceChip(
                   label: Text(c.title),
                   selected: _categoryId == c.id,
-                  onSelected: (_) => setState(() => _categoryId = c.id),
+                  onSelected: _saving ? null : (_) => setState(() => _categoryId = c.id),
                 ),
             ],
           ),
@@ -282,34 +344,45 @@ class _TaskSheetState extends State<_TaskSheet> {
               FilterChip(
                 avatar: const Icon(Icons.priority_high, size: 16),
                 label: const Text('Priority'),
-                selected: _important,
-                onSelected: (v) => setState(() => _important = v),
+                selected: _important || _categoryId == 'important',
+                onSelected: _saving || _categoryId == 'important' ? null : (v) => setState(() => _important = v),
               ),
               InputChip(
                 avatar: const Icon(Icons.calendar_today_outlined, size: 16),
-                label: Text(_due == null ? 'Date' : fmtDate(_due!),
+                label: Text(_due == null ? 'Due date' : 'Due ${fmtDate(_due!)}',
                     semanticsLabel: _due == null ? 'Set due date' : 'Due date: ${fmtDate(_due!)}'),
                 tooltip: 'Set due date',
                 deleteButtonTooltipMessage: 'Remove due date',
                 selected: _due != null,
-                onPressed: _pickDue,
-                onDeleted: _due == null ? null : () => setState(() => _due = null),
+                onPressed: _saving ? null : _pickDue,
+                onDeleted: _due == null || _saving ? null : () => setState(() => _due = null),
               ),
               InputChip(
                 avatar: const Icon(Icons.schedule, size: 16),
                 label: Text(_rem == null
                     ? 'Reminder'
-                    : '${fmtDate(_rem!)}, ${fmtTime(_rem!)}',
+                    : '${_rem!.isAfter(DateTime.now()) ? 'Reminder' : 'Past reminder'}: ${fmtDate(_rem!)}, ${fmtTime(_rem!)}',
                     semanticsLabel: _rem == null ? 'Set reminder' :
                         'Reminder: ${fmtDate(_rem!)}, ${fmtTime(_rem!)}'),
                 tooltip: 'Set reminder',
                 deleteButtonTooltipMessage: 'Remove reminder',
                 selected: _rem != null,
-                onPressed: _pickReminder,
-                onDeleted: _rem == null ? null : () => setState(() => _rem = null),
+                onPressed: _saving ? null : _pickReminder,
+                onDeleted: _rem == null || _saving ? null : () => setState(() { _rem = null; _error = null; }),
               ),
             ],
           ),
+          if (_categoryId == 'important')
+            Text('Tasks in Important Tasks are always marked as priority.', style: TextStyle(color: t.subtext, fontSize: 12)),
+          if (_rem != null && defaultTargetPlatform == TargetPlatform.android) ...[
+            const SizedBox(height: 8),
+            Text(_status?.notificationsBlocked == true || _status?.reminderChannelBlocked == true
+                ? 'Notifications are blocked. The reminder will be saved, but Android may not show an alert.'
+                : 'Reminders use Android notifications. Battery settings may delay delivery.',
+                style: TextStyle(color: t.subtext, fontSize: 13)),
+            if (_status?.notificationsBlocked == true || _status?.reminderChannelBlocked == true)
+              TextButton(onPressed: widget.store.openNotificationSettings, child: const Text('Notification settings')),
+          ],
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -325,11 +398,17 @@ class _TaskSheetState extends State<_TaskSheet> {
                 if (editing) TextButton(
                   onPressed: _saving ? null : () async {
                     setState(() => _saving = true);
-                    await deleteWithUndo(context, widget.store, widget.editing!.id);
-                    if (mounted) Navigator.pop(context);
+                    final deleted = await deleteWithUndo(context, widget.store, widget.editing!.id);
+                    if (!mounted) return;
+                    if (deleted) {
+                      Navigator.pop(context);
+                    } else {
+                      setState(() { _saving = false; _error = 'Could not delete task. Please try again.'; });
+                    }
                   },
                   child: Text('Delete task', style: TextStyle(color: Theme.of(context).colorScheme.error)),
                 ),
+                TextButton(onPressed: _saving ? null : () => Navigator.pop(context), child: const Text('Cancel')),
                 FilledButton(
                   onPressed: _saving ? null : _submit,
                   child: Text(_saving ? 'Saving…' : (editing ? 'Save' : 'Add task')),
@@ -357,6 +436,24 @@ class _CompletedSheet extends StatelessWidget {
   const _CompletedSheet({required this.store});
   final PlannerStore store;
 
+  Future<void> _confirmClear(BuildContext context, Set<String> ids) async {
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Clear completed tasks?'),
+      content: Text('Permanently delete ${ids.length} completed non-recurring ${ids.length == 1 ? 'task' : 'tasks'}? Daily-reset tasks stay.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Clear tasks')),
+      ],
+    ));
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await store.clearCompleted(taskIds: ids);
+    } catch (_) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not clear completed tasks. Please try again.')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = PTokens.of(context);
@@ -364,6 +461,8 @@ class _CompletedSheet extends StatelessWidget {
       listenable: store,
       builder: (context, _) {
         final done = store.completed;
+        final recurring = store.categories.where((c) => c.resetHour != null).map((c) => c.id).toSet();
+        final clearable = done.where((t) => !recurring.contains(t.categoryId)).map((t) => t.id).toSet();
         return ConstrainedBox(
           constraints: BoxConstraints(
               maxHeight: MediaQuery.of(context).size.height * 0.7),
@@ -375,23 +474,25 @@ class _CompletedSheet extends StatelessWidget {
                 child: LayoutBuilder(builder: (context, constraints) {
                   final heading = Semantics(header: true, child: Text(store.completedLabel,
                       style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: t.text)));
-                  final clear = TextButton(onPressed: store.clearCompleted,
+                  final clear = TextButton(onPressed: () => _confirmClear(context, clearable),
                       child: const Text('Clear non-recurring'));
                   if (MediaQuery.textScalerOf(context).scale(16) > 20 || constraints.maxWidth < 300) {
                     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      heading, if (done.isNotEmpty) clear,
+                      heading, if (clearable.isNotEmpty) clear,
                     ]);
                   }
-                  return Row(children: [Expanded(child: heading), if (done.isNotEmpty) clear]);
+                  return Row(children: [Expanded(child: heading), if (clearable.isNotEmpty) clear]);
                 }),
               ),
               if (done.isEmpty)
                 Padding(
                   padding: const EdgeInsets.all(32),
-                  child: Text('Nothing completed yet',
+                  child: Text('Nothing completed yet. Completed tasks appear here.',
                       style: TextStyle(color: t.subtext)),
                 )
-              else
+              else ...[
+                Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                  child: Text('Tap a checked circle to restore a task.', style: TextStyle(color: t.subtext))),
                 Flexible(
                   child: ListView(
                     shrinkWrap: true,
@@ -422,6 +523,7 @@ class _CompletedSheet extends StatelessWidget {
                     ],
                   ),
                 ),
+              ],
             ],
           ),
         );
@@ -499,6 +601,169 @@ class _SwatchRow extends StatelessWidget {
   }
 }
 
+/// The primary Android features are reachable directly from Home and at the
+/// top of Settings. The same controls and observed status are used in both.
+Future<void> showSurfaceSetupSheet(BuildContext context, PlannerStore store) =>
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (context) => ListView(shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 24), children: [
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Semantics(header: true, child: Text('On your phone',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: PTokens.of(context).text)))),
+          _SurfaceControls(store: store),
+        ]),
+    );
+
+class _SurfaceControls extends StatefulWidget {
+  const _SurfaceControls({required this.store});
+  final PlannerStore store;
+  @override
+  State<_SurfaceControls> createState() => _SurfaceControlsState();
+}
+
+class _SurfaceControlsState extends State<_SurfaceControls> with WidgetsBindingObserver {
+  AndroidSurfaceStatus? _status;
+  bool _busy = false;
+  int _request = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final request = ++_request;
+    final status = await widget.store.surfaceStatus();
+    if (mounted && request == _request) setState(() => _status = status);
+  }
+
+  Future<void> _change(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not update setting. Please try again.')));
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        await _refresh();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.store,
+    builder: (context, _) {
+      final store = widget.store;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _section(context, 'WIDGET & LOCK SCREEN'),
+        ListTile(
+          leading: const Icon(Icons.widgets_outlined),
+          title: const Text('Widget and lock-screen setup'),
+          subtitle: Text('Home-screen widget: ${_status?.widgetSummary ?? 'Checking status…'}'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () async {
+            await showDialog<void>(context: context, builder: (_) => _WidgetSetupDialog(store: store));
+            if (mounted) await _refresh();
+          },
+        ),
+        SwitchListTile(
+          title: const Text('Lock Screen card'),
+          subtitle: Text(_status?.lockSummary(store.lockScreen) ?? 'Checking notification status…'),
+          value: store.lockScreen,
+          onChanged: _busy ? null : (v) => _change(() => store.setLockScreen(v)),
+        ),
+        ListTile(
+          leading: const Icon(Icons.notifications_outlined),
+          title: const Text('Android notification settings'),
+          subtitle: Text('${_status?.reminderSummary ?? 'Checking status…'}. Allow lock-screen notifications in Android.'),
+          onTap: store.openNotificationSettings,
+        ),
+        SwitchListTile(
+          title: const Text('Hide task titles outside Planner'),
+          subtitle: const Text('Hide app, list and task titles in the widget, lock-screen card and reminders. Tasks remain visible inside Planner.'),
+          value: store.hideTaskTitles,
+          onChanged: _busy ? null : (v) => _change(() => store.setHideTaskTitles(v)),
+        ),
+        Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+          icon: const Icon(Icons.refresh), label: const Text('Refresh setup status'), onPressed: _refresh)),
+      ]);
+    },
+  );
+}
+
+class _WidgetSetupDialog extends StatefulWidget {
+  const _WidgetSetupDialog({required this.store});
+  final PlannerStore store;
+  @override
+  State<_WidgetSetupDialog> createState() => _WidgetSetupDialogState();
+}
+
+class _WidgetSetupDialogState extends State<_WidgetSetupDialog> {
+  String? _feedback;
+  bool _requesting = false;
+
+  Future<void> _pin() async {
+    if (_requesting) return;
+    setState(() => _requesting = true);
+    final requested = await widget.store.requestWidgetPin();
+    if (!mounted) return;
+    setState(() {
+      _requesting = false;
+      _feedback = requested
+          ? 'Confirm the request in your launcher. A request alone does not add a widget. Return to Planner to check its status.'
+          : 'Your launcher did not accept an automatic widget request. Follow the manual steps above.';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Widget and lock-screen setup'),
+    content: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      if (_feedback != null) ...[
+        const SizedBox(height: 12),
+        Semantics(liveRegion: true, child: Text(_feedback!)),
+      ],
+      const Text('Home screen', style: TextStyle(fontWeight: FontWeight.w700)),
+      const Text('1. Tap Add home widget and confirm the Android prompt.\n'
+          '2. If no prompt appears, long-press an empty space on your home screen, choose Widgets, find Planner, and drag it onto the screen.\n'
+          '3. Resize the widget to show more tasks. Tap a task circle to complete or restore it.'),
+      const SizedBox(height: 12),
+      const Text('Lock screen', style: TextStyle(fontWeight: FontWeight.w700)),
+      const Text('1. Close this guide and turn on Lock Screen card.\n'
+          '2. Allow Planner notifications and allow notification content on the lock screen in Android settings.\n'
+          '3. Lock your phone and expand the Planner notification to view tasks. Some phones require unlocking.\n'
+          'If the card is missing, check Android notification settings and reopen Planner after force stop.'),
+      const SizedBox(height: 12),
+      const Text('Privacy: turn on Hide task titles outside Planner before adding public surfaces if you do not want other people to see task names.'),
+    ])),
+    actions: [
+      TextButton(onPressed: _requesting ? null : _pin, child: const Text('Add home widget')),
+      TextButton(onPressed: widget.store.openNotificationSettings, child: const Text('Notification settings')),
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+    ],
+  );
+}
+
 class _SettingsSheet extends StatelessWidget {
   const _SettingsSheet({required this.store});
   final PlannerStore store;
@@ -519,49 +784,6 @@ class _SettingsSheet extends StatelessWidget {
         },
       );
 
-  Future<void> _showAndroidSetup(BuildContext context) => showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Widget and lock-screen setup'),
-          content: const SingleChildScrollView(
-            child: Text(
-              'Home screen: tap Add home widget and accept the Android prompt. '
-              'If no prompt appears, long-press an empty home screen, select Widgets, '
-              'find Planner and drag it onto the screen. Resize it to show more tasks.\n\n'
-              'Lock screen: enable Lock Screen card in Planner, allow notifications '
-              'and allow notification content on the lock screen in Android settings. '
-              'Expand the card to view and check tasks. Your phone may require unlocking.\n\n'
-              'For privacy, enable Hide task titles. If reminders or the card disappear, '
-              'check notification and battery settings; reopen Planner after a force stop.',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () async {
-                final requested = await store.requestWidgetPin();
-                if (!dialogContext.mounted) return;
-                if (requested) {
-                  Navigator.pop(dialogContext);
-                } else {
-                  ScaffoldMessenger.of(dialogContext).showSnackBar(
-                    const SnackBar(content: Text('Use the manual Widgets instructions above.')),
-                  );
-                }
-              },
-              child: const Text('Add home widget'),
-            ),
-            TextButton(
-              onPressed: store.openNotificationSettings,
-              child: const Text('Notification settings'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Close'),
-            ),
-          ],
-        ),
-      );
-
   @override
   Widget build(BuildContext context) {
     final t = PTokens.of(context);
@@ -577,6 +799,22 @@ class _SettingsSheet extends StatelessWidget {
                 style: TextStyle(
                     fontSize: 20, fontWeight: FontWeight.w700, color: t.text))),
           ),
+          if (defaultTargetPlatform == TargetPlatform.android)
+            _SurfaceControls(store: store)
+          else ...[
+            _section(context, 'LOCK SCREEN'),
+            SwitchListTile(
+              title: const Text('Lock Screen card'),
+              subtitle: const Text('Show tasks on the lock screen'),
+              value: store.lockScreen,
+              onChanged: store.setLockScreen,
+            ),
+            SwitchListTile(
+              title: const Text('Hide task titles on lock screen'),
+              value: store.hideTaskTitles,
+              onChanged: store.setHideTaskTitles,
+            ),
+          ],
           _section(context, 'APPEARANCE'),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -674,39 +912,8 @@ class _SettingsSheet extends StatelessWidget {
           TextButton.icon(
             icon: const Icon(Icons.add),
             label: const Text('Add list'),
-            onPressed: () async {
-              final v = await promptText(context, title: 'New list');
-              if (v != null) store.addCategory(v);
-            },
+            onPressed: () => showAddList(context, store),
           ),
-          _section(context, 'LOCK SCREEN'),
-          SwitchListTile(
-            title: const Text('Lock Screen card'),
-            subtitle: const Text('Show tasks on the lock screen'),
-            value: store.lockScreen,
-            onChanged: store.setLockScreen,
-          ),
-          SwitchListTile(
-            title: const Text('Hide task titles on lock screen'),
-            subtitle: const Text(
-                'On Android, hide task, list and app titles in widgets and reminders'),
-            value: store.hideTaskTitles,
-            onChanged: store.setHideTaskTitles,
-          ),
-          if (defaultTargetPlatform == TargetPlatform.android)
-            ListTile(
-              leading: const Icon(Icons.notifications_outlined),
-              title: const Text('Android notification settings'),
-              subtitle: const Text('Allow notifications and lock-screen access'),
-              onTap: store.openNotificationSettings,
-            ),
-          if (defaultTargetPlatform == TargetPlatform.android)
-            ListTile(
-              leading: const Icon(Icons.widgets_outlined),
-              title: const Text('Widget and lock-screen setup'),
-              subtitle: const Text('Add a widget and enable lock-screen tasks'),
-              onTap: () => _showAndroidSetup(context),
-            ),
           const Divider(),
           if (defaultTargetPlatform == TargetPlatform.android)
             ListTile(
@@ -803,10 +1010,15 @@ class _ListEditorState extends State<_ListEditor> {
   }
 
   bool _saving = false;
+  String? _error;
 
   Future<void> _save() async {
     if (_saving) return;
-    setState(() => _saving = true);
+    if (_name.text.trim().isEmpty) {
+      setState(() => _error = 'Enter a list name');
+      return;
+    }
+    setState(() { _saving = true; _error = null; });
     try {
     await widget.store.updateList(
       widget.category.id,
@@ -868,11 +1080,14 @@ class _ListEditorState extends State<_ListEditor> {
               label: 'List name',
               child: TextField(
                 controller: _name,
+                enabled: !_saving,
+                onChanged: (_) { if (_error != null) setState(() => _error = null); },
                 maxLength: 30,
                 textCapitalization: TextCapitalization.sentences,
                 style: TextStyle(fontSize: 20, color: t.text),
                 decoration: InputDecoration(
                   label: const ExcludeSemantics(child: Text('List name')),
+                  errorText: _error,
                   counterText: '',
                   labelStyle: TextStyle(color: t.subtext),
                 ),
@@ -926,7 +1141,7 @@ class _ListEditorState extends State<_ListEditor> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Reset every day'),
-            subtitle: const Text('Finished tasks become unfinished again'),
+            subtitle: const Text('Completed tasks return to this list at the selected time each day'),
             value: _reset,
             onChanged: (v) => setState(() => _reset = v),
           ),
@@ -963,9 +1178,10 @@ class _ListEditorState extends State<_ListEditor> {
             children: [
               if (!c.isSystemDefault)
                 TextButton(
-                  onPressed: _delete,
+                  onPressed: _saving ? null : _delete,
                   child: Text('Delete list', style: TextStyle(color: Theme.of(context).colorScheme.error)),
                 ),
+              TextButton(onPressed: _saving ? null : () => Navigator.pop(context), child: const Text('Cancel')),
               FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Saving…' : 'Save')),
             ],
           )),

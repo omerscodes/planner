@@ -13,7 +13,7 @@ wait_for_home() {
     adb shell uiautomator dump /sdcard/planner-window.xml >/dev/null 2>&1 || true
     adb pull /sdcard/planner-window.xml "$out/window.xml" >/dev/null 2>&1 || true
     if grep -q 'Important Tasks' "$out/window.xml" 2>/dev/null &&
-       grep -q 'Daily Tasks' "$out/window.xml" 2>/dev/null &&
+       { grep -q 'Daily Tasks' "$out/window.xml" 2>/dev/null || grep -q 'Welcome to Planner' "$out/window.xml" 2>/dev/null; } &&
        adb shell pidof com.planner.app >/dev/null; then
       return 0
     fi

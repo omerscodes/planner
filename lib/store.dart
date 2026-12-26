@@ -77,6 +77,7 @@ class PlannerStore extends ChangeNotifier {
   }
   int currentPage = 0;
   bool lockScreen = false;
+  bool showStarterGuide = false;
 
   /// Privacy mode: task titles on the lock screen, in widgets and in
   /// notifications are replaced by a generic label. The app itself is unaffected.
@@ -209,6 +210,9 @@ class PlannerStore extends ChangeNotifier {
     ].join('\n');
   }
 
+  Future<AndroidSurfaceStatus> surfaceStatus() async =>
+      AndroidSurfaceStatus(await _lock.diagnostics());
+  Future<void> requestNotifications() => _lock.requestNotifications();
   Future<void> openNotificationSettings() => _lock.notificationSettings();
   Future<bool> requestWidgetPin() => _lock.requestWidgetPin();
 
@@ -227,10 +231,11 @@ class PlannerStore extends ChangeNotifier {
     _noteDbRecovery();
     await _healOrphans();
     final preferences = await _db.getMetas([
-      'lockScreen', 'hideTaskTitles', 'themeMode', 'accent',
+      'lockScreen', 'hideTaskTitles', 'themeMode', 'accent', 'starterGuide',
       for (final k in _textDefaults.keys) 'text_$k',
     ]);
     lockScreen = (preferences['lockScreen'] ?? '0') == '1';
+    showStarterGuide = preferences['starterGuide'] == '1';
     hideTaskTitles = (preferences['hideTaskTitles'] ?? '0') == '1';
     themeMode = preferences['themeMode'] ?? 'system';
     accentId = preferences['accent'] ?? 'violet';
@@ -861,7 +866,40 @@ class PlannerStore extends ChangeNotifier {
     await _syncReminder(restored);
   });
 
-  Future<void> clearCompleted() => _apply(() => _db.deleteDoneTasks());
+  /// Restrict a confirmed bulk deletion to the displayed task IDs, and
+  /// recheck completion/recurrence after reconciling native actions.
+  Future<void> clearCompleted({Set<String>? taskIds}) => _apply(() async {
+    if (taskIds == null) {
+      await _db.deleteDoneTasks();
+      return;
+    }
+    final recurring = categories.where((c) => c.resetHour != null).map((c) => c.id).toSet();
+    await _db.transaction((txn) async {
+      for (final t in _tasks) {
+        if (taskIds.contains(t.id) && t.isDone && !recurring.contains(t.categoryId)) {
+          await txn.deleteTask(t.id);
+        }
+      }
+    });
+  });
+
+  /// The introductory examples are optional. Only original, never-edited
+  /// seed rows can be removed by this action; modified or new tasks survive.
+  Future<void> finishStarterGuide({required bool removeExamples}) => _apply(() async {
+    if (!showStarterGuide) return;
+    await _db.transaction((txn) async {
+      if (removeExamples) {
+        for (final t in _tasks) {
+          if (RegExp(r'^t_seed_([1-9]|1[01])$').hasMatch(t.id) &&
+              t.revision == 1 && !t.isDone) {
+            await txn.deleteTask(t.id);
+          }
+        }
+      }
+      await txn.setMeta('starterGuide', '0');
+    });
+    showStarterGuide = false;
+  });
 
   Future<void> toggleCollapsed(String categoryId) => _apply(() async {
         final ci = categories.indexWhere((c) => c.id == categoryId);
@@ -1090,5 +1128,6 @@ class PlannerStore extends ChangeNotifier {
       t('Clean the desk', 'tasks', tag: 'Home'),
     ]);
     await txn.setMeta('seeded', '1');
+    await txn.setMeta('starterGuide', '1');
   });
 }

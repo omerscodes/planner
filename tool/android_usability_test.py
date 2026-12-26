@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Exercise the actual first-run Flutter UI on an isolated API 34 emulator.
+Only the disposable test installation is reset; all data created is synthetic.
+"""
+import json
+import pathlib
+import sys
+import time
+import traceback
+import xml.etree.ElementTree as ET
+
+from android_release_runtime import PACKAGE, ACTIVITY, ReleaseRuntime, adb, app_nodes, bounds, label
+
+OUT = pathlib.Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
+ui = ReleaseRuntime(OUT, pathlib.Path('debug.apk'), 4096)
+checks = []
+TASK = 'My first task'
+EDITED = 'My edited task'
+
+
+def note(check):
+    checks.append(check)
+    print('PASS:', check, flush=True)
+
+
+def read_state():
+    raw = adb('shell', 'run-as', PACKAGE, 'cat', 'shared_prefs/HomeWidgetPreferences.xml').stdout
+    return json.loads(ET.fromstring(raw).find("./string[@name='planner_state_json']").text)
+
+
+def state_when(predicate, timeout=25):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            state = read_state()
+            if predicate(state): return state
+        except (RuntimeError, ET.ParseError, AttributeError, ValueError):
+            pass
+        time.sleep(.3)
+    raise RuntimeError('Expected committed app snapshot not observed')
+
+
+def visible_node(root, text, exact=False):
+    for node in app_nodes(root):
+        name = label(node)
+        a, b, c, d = bounds(node)
+        if (node.get('clickable') == 'true' and c > a and d > b and
+                (name == text if exact else text in name)):
+            return node
+    return None
+
+
+def control(text, *, exact=False, scroll=False, up=False):
+    for _ in range(12 if scroll else 6):
+        try:
+            root = ui.hierarchy()
+            node = visible_node(root, text, exact)
+            if node is not None: return node
+        except (RuntimeError, ET.ParseError):
+            time.sleep(.5); continue
+        if scroll:
+            w = max(bounds(n)[2] for n in root.iter('node'))
+            h = max(bounds(n)[3] for n in root.iter('node'))
+            upper, lower = int(h*.35), int(h*.77)
+            a, b = (upper, lower) if up else (lower, upper)
+            adb('shell', 'input', 'swipe', str(w//2), str(a), str(w//2), str(b), '400')
+        time.sleep(.5)
+    raise RuntimeError('No visible clickable control: ' + text)
+
+
+def tap(text, **opts): ui.tap(control(text, **opts))
+
+
+def field(value, replace=False):
+    root = ui.hierarchy()
+    nodes = sorted((n for n in app_nodes(root) if n.get('class') == 'android.widget.EditText'), key=lambda n: bounds(n)[1])
+    if not nodes: raise RuntimeError('No visible edit field')
+    ui.tap(nodes[0])
+    if replace:
+        adb('shell', 'input', 'keyevent', 'KEYCODE_MOVE_END')
+        for _ in range(len(TASK)): adb('shell', 'input', 'keyevent', 'KEYCODE_DEL')
+    adb('shell', 'input', 'text', value.replace(' ', '%s'))
+
+
+def hide_keyboard():
+    data = adb('shell', 'dumpsys', 'input_method').stdout.decode(errors='replace')
+    if 'mInputShown=true' in data or 'mIsInputViewShown=true' in data:
+        adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+        time.sleep(.6)
+
+
+def deny_permission_if_present(timeout=10):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            root = ui.hierarchy()
+            for node in root.iter('node'):
+                if node.get('package') != PACKAGE and ("don't allow" in label(node).lower() or 'permission_deny_button' in node.get('resource-id', '')):
+                    ui.tap(node)
+                    return True
+        except (RuntimeError, ET.ParseError): pass
+        time.sleep(.4)
+    return False
+
+
+def launch():
+    adb('shell', 'am', 'start', '-W', '-n', ACTIVITY)
+    return ui.wait_for('Completed Tasks')
+
+
+try:
+    ui.stage = 'fresh-first-launch'
+    adb('shell', 'pm', 'clear', PACKAGE)
+    adb('shell', 'pm', 'revoke', PACKAGE, 'android.permission.POST_NOTIFICATIONS', check=False)
+    adb('shell', 'pm', 'clear-permission-flags', PACKAGE, 'android.permission.POST_NOTIFICATIONS', 'user-set', 'user-fixed', check=False)
+    launch()
+    ui.wait_for('Welcome to Planner', 'Remove examples', 'Keep examples')
+    ui.shot('first-launch-guide')
+    tap('Remove examples', exact=True)
+    state_when(lambda s: len(s['tasks']) == 0 and len(s['categories']) == 3)
+    note('First-run guide removed only starter examples; built-in lists remain')
+
+    ui.stage = 'create-list'
+    tap('Add list', exact=True, scroll=True)
+    ui.wait_for('New list', 'Save')
+    tap('Save', exact=True)
+    ui.wait_for('Enter a name')
+    field('Work')
+    tap('Save', exact=True)
+    state_when(lambda s: any(c['title'] == 'Work' for c in s['categories']))
+    note('Empty list name rejected; valid custom list created from home')
+
+    ui.stage = 'create-task-with-reminder'
+    tap('Add task to Work', scroll=True)
+    ui.wait_for('New task')
+    field(TASK)
+    hide_keyboard()
+    tap('Set reminder', scroll=True)
+    tap('OK', exact=True)
+    tap('OK', exact=True)
+    ui.wait_for('Notifications are blocked')
+    ui.shot('reminder-blocked-message')
+    tap('Add task', exact=True, scroll=True)
+    denied = deny_permission_if_present()
+    def own_task(s, title): return next((t for t in s['tasks'] if t['title'] == title), None)
+    state_when(lambda s: own_task(s, TASK) is not None and own_task(s, TASK)['hasReminder'])
+    if not denied:
+        print('Permission dialog already denied or suppressed by Android; verifying observed blocked status', flush=True)
+    note('Task and reminder saved despite blocked notification permission')
+
+    ui.stage = 'edit-task'
+    tap('Edit task: ' + TASK, scroll=True)
+    ui.wait_for('Edit task')
+    field(EDITED, replace=True)
+    hide_keyboard()
+    tap('Save', exact=True, scroll=True)
+    state = state_when(lambda s: own_task(s, EDITED) is not None and len(s['tasks']) == 1)
+    original = own_task(state, EDITED)
+    assert original['hasReminder'] and any(c['id'] == original['categoryId'] and c['title'] == 'Work' for c in state['categories'])
+    note('Editing task preserves one identity, selected list and reminder')
+
+    ui.stage = 'complete-and-restore'
+    tap('Mark complete: ' + EDITED, exact=True, scroll=True)
+    state_when(lambda s: own_task(s, EDITED)['isDone'])
+    tap('Completed Tasks (1)', exact=True)
+    ui.wait_for('Tap a checked circle to restore a task.')
+    tap('Mark incomplete: ' + EDITED, exact=True)
+    state_when(lambda s: not own_task(s, EDITED)['isDone'])
+    ui.wait_for('Nothing completed yet')
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+    note('Completed task is restored via its checked circle')
+
+    ui.stage = 'setup-and-privacy'
+    tap('Widget and lock-screen setup', exact=True)
+    ui.wait_for('Home-screen widget: Not added yet', 'Lock Screen card')
+    tap('Lock Screen card')
+    deny_permission_if_present(timeout=6)
+    ui.wait_for('On in Planner, but Android notifications are blocked.')
+    ui.shot('lock-card-blocked-status')
+    tap('Hide task titles outside Planner', scroll=True)
+    state_when(lambda s: s.get('hideTaskTitles') is True and s.get('lockScreenEnabled') is True)
+    note('Lock-card preference and privacy enabled; blocked Android state accurately reported')
+    adb('shell', 'pm', 'grant', PACKAGE, 'android.permission.POST_NOTIFICATIONS')
+    adb('shell', 'am', 'force-stop', PACKAGE)
+    launch()
+    tap('Widget and lock-screen setup', exact=True)
+    ui.wait_for('Card posted. Lock-screen visibility depends on Android settings.')
+    ui.shot('lock-card-posted-status')
+    tap('Widget and lock-screen setup')
+    ui.wait_for('Add home widget', 'Notification settings', 'Close')
+    ui.shot('widget-manual-instructions')
+    tap('Close', exact=True)
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+    note('Posted versus blocked status updates after permission grant; manual widget guide reachable')
+
+    ui.stage = 'confirm-bulk-clear'
+    tap('Mark complete: ' + EDITED, exact=True, scroll=True)
+    state_when(lambda s: own_task(s, EDITED)['isDone'])
+    tap('Completed Tasks (1)', exact=True)
+    tap('Clear non-recurring', exact=True)
+    ui.wait_for('Clear completed tasks?')
+    tap('Cancel', exact=True)
+    assert own_task(read_state(), EDITED)['isDone']
+    tap('Clear non-recurring', exact=True)
+    tap('Clear tasks', exact=True)
+    state_when(lambda s: len(s['tasks']) == 0)
+    note('Clear completed requires confirmation; cancellation preserves data')
+    (OUT/'usability-result.json').write_text(json.dumps({'status': 'passed', 'checks': checks}, indent=2))
+except Exception:
+    (OUT/'usability-result.json').write_text(json.dumps({'status': 'failed', 'stage': ui.stage, 'checks': checks, 'error': traceback.format_exc()}, indent=2))
+    ui.shot('failure')
+    raise
+finally:
+    adb('shell', 'am', 'force-stop', PACKAGE, check=False)

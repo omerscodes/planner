@@ -76,7 +76,8 @@ class PlannerWidgetProvider : AppWidgetProvider() {
         fun buildViews(ctx: Context, size: Int = PlannerStorage.PAGE_SIZE,
                        state: org.json.JSONObject? = PlannerStorage.load(ctx)): RemoteViews {
             val v = RemoteViews(ctx.packageName, R.layout.widget_planner)
-            val rows = state?.let { PlannerStorage.rows(it) } ?: emptyList()
+            val empty = state?.optJSONArray("tasks")?.length() == 0
+            val rows = if (empty) emptyList() else state?.let { PlannerStorage.rows(it) } ?: emptyList()
             val pages = PlannerStorage.pages(rows, size)
             val count = pages.size
             val page = (state?.optInt("currentPage", 0) ?: 0).coerceIn(0, count - 1)
@@ -123,12 +124,12 @@ class PlannerWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-            if (state == null) {
+            if (state == null || empty) {
                 v.setViewVisibility(ROW[0], View.VISIBLE)
                 v.setViewVisibility(CHK[0], View.GONE)
                 v.setViewVisibility(TXT[0], View.GONE)
                 v.setViewVisibility(HDR[0], View.VISIBLE)
-                v.setTextViewText(HDR[0], "Open Planner to get started")
+                v.setTextViewText(HDR[0], if (empty) "No tasks yet. Open Planner to add one." else "Open Planner to get started")
             }
 
             v.setTextViewText(R.id.title, PlannerStorage.title(state))

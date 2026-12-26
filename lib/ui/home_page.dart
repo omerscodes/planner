@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 
@@ -42,6 +43,12 @@ class HomePage extends StatelessWidget {
                                 fontWeight: FontWeight.w800,
                                 color: t.text)),
                       ),
+                      if (defaultTargetPlatform == TargetPlatform.android)
+                        IconButton(
+                          tooltip: 'Widget and lock-screen setup',
+                          onPressed: () => showSurfaceSetupSheet(context, store),
+                          icon: Icon(Icons.widgets_outlined, color: t.text),
+                        ),
                       IconButton(
                         tooltip: 'Settings',
                         onPressed: () => showSettingsSheet(context, store),
@@ -52,7 +59,7 @@ class HomePage extends StatelessWidget {
                               shape: BoxShape.circle,
                               color: t.card,
                               border: Border.all(color: t.border)),
-                          child: Icon(Icons.person_outline, color: t.text),
+                          child: Icon(Icons.settings_outlined, color: t.text),
                         ),
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints.tightFor(width: 48, height: 48),
@@ -80,10 +87,23 @@ class HomePage extends StatelessWidget {
                 Expanded(
                   child: ListView.builder(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-                    itemCount: store.categories.length,
+                    itemCount: store.categories.length + 1 + (store.showStarterGuide ? 1 : 0),
                     itemBuilder: (context, index) {
-                      final c = store.categories[index];
-                      return CategoryCard(category: c, store: store);
+                      if (store.showStarterGuide && index == 0) {
+                        return _StarterGuide(store: store);
+                      }
+                      final i = index - (store.showStarterGuide ? 1 : 0);
+                      if (i == store.categories.length) {
+                        return Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: () => showAddList(context, store),
+                            icon: const Icon(Icons.add),
+                            label: const Text('Add list'),
+                          ),
+                        );
+                      }
+                      return CategoryCard(key: ValueKey('category_${store.categories[i].id}'), category: store.categories[i], store: store);
                     },
                   ),
                 ),
@@ -125,6 +145,41 @@ class HomePage extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _StarterGuide extends StatelessWidget {
+  const _StarterGuide({required this.store});
+  final PlannerStore store;
+
+  Future<void> _finish(bool removeExamples) async {
+    try { await store.finishStarterGuide(removeExamples: removeExamples); }
+    catch (_) { /* The store reports the failure without dismissing the guide. */ }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PTokens.of(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
+      decoration: BoxDecoration(color: t.card, border: Border.all(color: t.border),
+          borderRadius: BorderRadius.circular(20)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Welcome to Planner', style: TextStyle(fontWeight: FontWeight.w700, color: t.text)),
+        Text('These are example tasks. Tap a title to edit, or a circle to complete. '
+            'Remove untouched examples to start with your own tasks.', style: TextStyle(color: t.subtext)),
+        Wrap(spacing: 4, children: [
+          TextButton(onPressed: () => _finish(true),
+              child: const Text('Remove examples')),
+          TextButton(onPressed: () => _finish(false),
+              child: const Text('Keep examples')),
+          if (defaultTargetPlatform == TargetPlatform.android)
+            TextButton(onPressed: () => showSurfaceSetupSheet(context, store),
+                child: const Text('Set up widget & lock screen')),
+        ]),
+      ]),
     );
   }
 }
@@ -279,12 +334,15 @@ class CategoryCard extends StatelessWidget {
           if (!category.isCollapsed)
             if (open.isEmpty)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(store.emptyText,
-                      style: TextStyle(color: t.subtext)),
-                ),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(store.emptyText, style: TextStyle(color: t.subtext)),
+                  TextButton.icon(
+                    onPressed: () => showQuickAddSheet(context, store, categoryId: category.id),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: Text('Add task to ${category.title}'),
+                  ),
+                ]),
               )
             else
               for (final task in open) TaskRow(task: task, store: store),
@@ -354,6 +412,8 @@ class TaskRow extends StatelessWidget {
     final overdue = _isOverdue(task);
     final dueColor = overdue ? Theme.of(context).colorScheme.error : t.subtext;
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final reminder = task.reminderAt;
+    final reminderText = reminder == null ? '' : '${fmtDate(reminder)}, ${fmtTime(reminder)}';
     final metadata = <Widget>[
       if (task.isImportant)
         Semantics(
@@ -363,14 +423,14 @@ class TaskRow extends StatelessWidget {
         ),
       if (task.reminderAt != null)
         Semantics(
-          label: 'Reminder: ${fmtTime(task.reminderAt!)}',
+          label: 'Reminder: $reminderText',
           excludeSemantics: true,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(Icons.schedule, size: 15, color: t.subtext),
               const SizedBox(width: 3),
-              Text(fmtTime(task.reminderAt!), style: TextStyle(fontSize: 11, color: t.subtext)),
+              Text(reminderText, style: TextStyle(fontSize: 11, color: t.subtext)),
             ],
           ),
         ),
@@ -446,7 +506,7 @@ class TaskRow extends StatelessWidget {
               // Put auxiliary fields on a second, wrapping line when narrow,
               // at large text sizes, or when several indicators would crush the title.
               final stack = scale > 1.25 || constraints.maxWidth < 200 ||
-                  metadata.length > 2 || (task.tagLabel?.length ?? 0) > 10;
+                  metadata.length > 2 || reminder != null || (task.tagLabel?.length ?? 0) > 10;
               return stack && metadata.isNotEmpty
                   ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       title,
@@ -468,11 +528,12 @@ class TaskRow extends StatelessWidget {
 }
 
 /// Keep the actual committed task available to undo accidental deletion.
-Future<void> deleteWithUndo(BuildContext context, PlannerStore store, String id) async {
+Future<bool> deleteWithUndo(BuildContext context, PlannerStore store, String id) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     final deleted = await store.deleteTask(id);
-    if (deleted == null || !messenger.mounted) return;
+    if (deleted == null) return false;
+    if (!messenger.mounted) return true;
     messenger.showSnackBar(SnackBar(
       content: const Text('Task deleted'),
       action: SnackBarAction(label: 'Undo', onPressed: () async {
@@ -484,8 +545,10 @@ Future<void> deleteWithUndo(BuildContext context, PlannerStore store, String id)
         }
       }),
     ));
+    return true;
   } catch (_) {
     if (messenger.mounted) messenger.showSnackBar(
         const SnackBar(content: Text('Could not delete task. Please try again.')));
+    return false;
   }
 }

@@ -144,7 +144,7 @@ class Stress:
         control = find_label(root, "Settings", clickable=True)
         require(control is not None, "Named Settings button could not be found")
         self.ui.tap(control)
-        root = self.ui.wait_for("Settings", "Accent colour")
+        root = self.ui.wait_for("Settings", "Widget and lock-screen setup")
         for _ in range(12):
             matches = [n for n in app_nodes(root) if "Lock Screen card" in label(n)]
             if matches:

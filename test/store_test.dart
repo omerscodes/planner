@@ -188,6 +188,43 @@ void main() {
       expect(s.openIn('tasks'), hasLength(5));
     });
 
+    test('starter cleanup preserves edited, completed and personally added tasks', () async {
+      final s = await newStore();
+      expect(s.showStarterGuide, isTrue);
+      await s.updateTask('t_seed_1', title: 'My own project', categoryId: 'important');
+      await s.toggleTask('t_seed_2');
+      await s.addTask(title: 'My real task', categoryId: 'tasks');
+      await s.finishStarterGuide(removeExamples: true);
+      expect(s.showStarterGuide, isFalse);
+      expect(s.tasks.map((t) => t.title), unorderedEquals([
+        'My own project', 'Call the dentist', 'My real task',
+      ]));
+      await s.finishStarterGuide(removeExamples: true);
+      expect(s.tasks, hasLength(3));
+    });
+
+    test('keeping examples only dismisses guidance, not tasks', () async {
+      final s = await newStore();
+      await s.finishStarterGuide(removeExamples: false);
+      expect(s.showStarterGuide, isFalse);
+      expect(s.tasks, hasLength(11));
+    });
+
+    test('bulk clear affects only confirmed IDs still completed and non-recurring', () async {
+      final s = await newStore();
+      await s.toggleTask('t_seed_1');
+      await s.toggleTask('t_seed_3');
+      await s.toggleTask('t_seed_7');
+      final confirmed = {'t_seed_1', 't_seed_3', 't_seed_7'};
+      await s.toggleTask('t_seed_7'); // restored while confirmation open
+      await s.toggleTask('t_seed_2'); // completed after confirmation opened
+      await s.clearCompleted(taskIds: confirmed);
+      expect(s.tasks.any((t) => t.id == 't_seed_1'), isFalse);
+      expect(task(s, 't_seed_3').isDone, isTrue);
+      expect(task(s, 't_seed_7').isDone, isFalse);
+      expect(task(s, 't_seed_2').isDone, isTrue);
+    });
+
     test('published snapshot follows the canonical JSON contract', () async {
       final s = await newStore();
       final m = jsonDecode(bridge.stored!) as Map<String, dynamic>;

@@ -94,7 +94,8 @@ object LockScreenCard {
     /** Used by the posted notification and the emulator's real RemoteViews inflation. */
     fun buildExpandedViews(ctx: Context, state: JSONObject?,
                            rows: List<WidgetRow> = state?.let { PlannerStorage.rows(it) } ?: emptyList()): RemoteViews {
-        val pages = PlannerStorage.pages(rows, pageSize(ctx))
+        val empty = state?.optJSONArray("tasks")?.length() == 0
+        val pages = PlannerStorage.pages(if (empty) emptyList() else rows, pageSize(ctx))
         val count = pages.size
         val page = (state?.optInt("currentPage", 0) ?: 0).coerceIn(0, count - 1)
         val slice = pages[page]
@@ -146,12 +147,13 @@ object LockScreenCard {
             }
         }
 
-        if (state == null) {
+        if (state == null || empty) {
             big.setViewVisibility(ROW[0], View.VISIBLE)
             big.setViewVisibility(CHK[0], View.GONE)
+            big.setViewVisibility(PILL[0], View.GONE)
             big.setViewVisibility(DIV[0], View.GONE)
             big.setViewVisibility(TXT[0], View.VISIBLE)
-            big.setTextViewText(TXT[0], "Open Planner to get started")
+            big.setTextViewText(TXT[0], if (empty) "No tasks yet. Open Planner to add one." else "Open Planner to get started")
         }
 
         big.setTextViewText(R.id.ltitle, PlannerStorage.title(state))
@@ -176,13 +178,15 @@ object LockScreenCard {
         ) return
 
         val rows = state?.let { PlannerStorage.rows(it) } ?: emptyList()
-        val tasks = rows.filter { !it.isHeader }
-        val doneCount = tasks.count { it.done }
+        // The summary is for all tasks, even when a list is collapsed.
+        val tasks = state?.optJSONArray("tasks")
+        val total = tasks?.length() ?: 0
+        val doneCount = (0 until total).count { tasks!!.getJSONObject(it).optBoolean("isDone") }
         val big = buildExpandedViews(ctx, state, rows)
 
         val collapsed = RemoteViews(ctx.packageName, R.layout.lock_planner_collapsed)
         collapsed.setTextViewText(R.id.lctitle, PlannerStorage.title(state))
-        collapsed.setTextViewText(R.id.lsummary, "$doneCount of ${tasks.size} done")
+        collapsed.setTextViewText(R.id.lsummary, "$doneCount of $total done")
 
         val notification = NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_planner)

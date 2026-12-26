@@ -20,6 +20,9 @@ def adb(*args, check=True):
 def start_home():
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    root = wait_for("Important Tasks")
+    if any(label(n) == "Keep examples" for n in root.iter("node")):
+        tap_text(root, "Keep examples")
     return wait_for("Important Tasks", "Daily Tasks")
 
 def hierarchy():
@@ -99,7 +102,7 @@ def completed_screen():
 def verify_setup_help():
     root = start_home()
     tap(right_icon(root, top=True))
-    root = wait_for("Settings", "Accent colour")
+    root = wait_for("Settings", "Widget and lock-screen setup")
     for _ in range(12):
         if any("Widget and lock-screen setup" in label(n) for n in root.iter("node")):
             tap_text(root, "Widget and lock-screen setup")
@@ -121,7 +124,7 @@ def enable_lock_card():
     adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
     root = start_home()
     tap(right_icon(root, top=True))
-    root = wait_for("Settings", "Accent colour")
+    root = wait_for("Settings", "Widget and lock-screen setup")
     for _ in range(12):
         matches = [n for n in root.iter("node")
                    if "Lock Screen card" in label(n) and "Android notification settings" not in label(n)]
@@ -606,7 +609,7 @@ def app_previews():
     time.sleep(2)
     screens = [
         ("home", lambda: start_home()),
-        ("settings", lambda: (tap(right_icon(start_home(), top=True)), wait_for("Settings", "Accent colour"))),
+        ("settings", lambda: (tap(right_icon(start_home(), top=True)), wait_for("Settings", "Widget and lock-screen setup"))),
         ("add-task", open_task_editor_preview),
         ("completed", completed_screen),
     ]

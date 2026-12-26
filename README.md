@@ -19,7 +19,7 @@ flutter test
 2. In `android/app/build.gradle(.kts)` dependencies add: `implementation("androidx.core:core-ktx:1.13.1")`.
 3. Merge `AndroidManifest.additions.xml` into `android/app/src/main/AndroidManifest.xml`.
 4. Run on a device or emulator, long-press the Home screen → Widgets → Planner.
-5. Settings (profile icon) → turn on "Lock Screen card" and allow notifications.
+5. Use the widget icon on Home (or Settings gear → Widget & lock screen) → turn on "Lock Screen card" and allow notifications. The displayed status distinguishes requested, blocked and posted.
 
 ## 3. iOS (10 minutes, Xcode 15+)
 1. Open `ios/Runner.xcworkspace`. Set the Runner **deployment target to 17.0**.

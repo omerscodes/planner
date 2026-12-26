@@ -583,6 +583,21 @@ class PlannerAndroidTest {
         assertEquals(0, PlannerStorage.load(ctx)!!.getInt("currentPage"))
     }
 
+    @Test fun emptySurfacesExplainHowToAddATask() {
+        val state = fixture(count = 0)
+        publish(state)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val widget = PlannerWidgetProvider.buildViews(ctx, state = state).apply(ctx, FrameLayout(ctx))
+            assertEquals("No tasks yet. Open Planner to add one.", widget.findViewById<TextView>(R.id.hdr0).text.toString())
+            assertEquals("1/1", widget.findViewById<TextView>(R.id.page_label).text.toString())
+            assertEquals(View.GONE, widget.findViewById<View>(R.id.chk0).visibility)
+            val card = LockScreenCard.buildExpandedViews(ctx, state).apply(ctx, FrameLayout(ctx))
+            assertEquals("No tasks yet. Open Planner to add one.", card.findViewById<TextView>(R.id.ltxt0).text.toString())
+            assertEquals(View.GONE, card.findViewById<View>(R.id.lchk0).visibility)
+            assertEquals("1/1", card.findViewById<TextView>(R.id.lpage).text.toString())
+        }
+    }
+
     @Test fun hugeUnicodeTextIsBoundedOnlyForRemoteViewsAndKeepsTaskIdentity() {
         val original = "שלום 👩‍💻 é | \\ 小事 ".repeat(4000)
         val s = fixture(count = 3)

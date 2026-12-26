@@ -13,7 +13,7 @@ wait_for_home() {
     adb shell uiautomator dump /sdcard/planner-window.xml >/dev/null 2>&1 || true
     adb pull /sdcard/planner-window.xml "$out/window.xml" >/dev/null 2>&1 || true
     if grep -q 'Important Tasks' "$out/window.xml" 2>/dev/null &&
-       grep -q 'Daily Tasks' "$out/window.xml" 2>/dev/null &&
+       { grep -q 'Daily Tasks' "$out/window.xml" 2>/dev/null || grep -q 'Welcome to Planner' "$out/window.xml" 2>/dev/null; } &&
        adb shell pidof com.planner.app >/dev/null; then
       return 0
     fi
@@ -33,6 +33,7 @@ wait_for_home
 adb exec-out screencap -p > "$out/relaunch.png"
 # Exercise accessibility nodes exported by the actual Flutter Android host.
 python3 "$(dirname "$0")/android_accessibility_test.py" "$out/accessibility"
+python3 "$(dirname "$0")/android_usability_test.py" "$out/usability"
 # The release-shaped Flutter APK and Gradle instrumented APK may have different
 # debug certificates. Uninstall ONLY on this disposable CI emulator to allow
 # connectedDebugAndroidTest to install its own isolated fixtures.

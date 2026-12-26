@@ -150,6 +150,10 @@ class ReleaseRuntime:
         print(launch, flush=True)
         if "Status: ok" not in launch or "Error:" in launch:
             raise RuntimeError(f"Activity launch unsuccessful: {launch}")
+        root = self.wait_for("Important Tasks")
+        keep = find_label(root, "Keep examples", clickable=True)
+        if keep is not None:
+            self.tap(keep)
         return self.wait_for("Important Tasks", "Daily Tasks")
 
     def tap(self, node):

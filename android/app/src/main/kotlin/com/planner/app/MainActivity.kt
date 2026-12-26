@@ -105,6 +105,10 @@ class MainActivity : FlutterActivity() {
                         manager.requestPinAppWidget(ComponentName(this, PlannerWidgetProvider::class.java), null, null)
                     result.success(requested)
                 }
+                "requestNotifications" -> {
+                    requestNotificationPermission()
+                    result.success(true)
+                }
                 "notificationSettings" -> {
                     startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                         .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
@@ -141,7 +145,7 @@ class MainActivity : FlutterActivity() {
                     if (id == null || at == null) {
                         result.error("bad_args", "id and at are required", null)
                     } else {
-                        requestNotificationPermission()
+                        // Permission prompts belong to explicit user setup, never background reconciliation.
                         ReminderScheduler.schedule(applicationContext, id, at, title)
                         result.success(true)
                     }

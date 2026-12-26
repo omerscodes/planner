@@ -25,9 +25,9 @@ Build 1.0.0+3 adds two-phase reminder registration and recovery for interrupted 
 | W01 | Long-press home screen → Widgets → Planner; place and resize to 4×4 or larger | Widget loads; text is legible; no clipping at intended size. |
 | W02 | Tap a widget checkmark twice without opening app, then toggle another task | Native actions appear promptly, final states match app on return. |
 | W03 | Create >7 visible rows; page up/down at boundaries; test collapsed lists | No blank or unreachable pages; arrows and titles clear. |
-| L01 | App profile/settings → Lock Screen card → Allow notifications; lock phone | Card appears if system permits lock-screen notifications. Expand if needed. |
+| L01 | Home widget shortcut or Settings gear → Lock Screen card → Allow notifications; lock phone | Card appears if system permits lock-screen notifications. Expand if needed. |
 | L02 | Check an item and press Next on lock screen, then unlock and open app | If OS permits locked interactions, action persists once; otherwise device may require unlock. |
-| L03 | Turn on Hide task titles; check widget, expanded card, and reminder | Generic task labels and redacted custom list/app titles; no private titles appear. |
+| L03 | Turn on Hide task titles outside Planner; check widget, expanded card, and reminder | Generic task labels and redacted custom list/app titles; no private titles appear. |
 | L04 | Block Planner notifications in system settings, reopen diagnostics, then re-enable and return | Diagnostics shows blocked status; card reappears after allowing and reopening. |
 | R01 | Schedule sample reminder 5–10 min ahead and leave app | One notification around due time; inexact scheduling can be delayed by Android. |
 | R02 | Edit reminder to later time, or delete/complete task before due; keep screen off | No obsolete notification; current reminder only. |
@@ -89,3 +89,7 @@ Record phone model, OS, APK/run ID, accessibility service and font/display-size
 settings, pass/fail per AX test and reproduction steps. Accessibility sign-off
 requires actual assistive-service testing on a phone; emulator success alone is
 not a universal accessibility certification.
+
+### First-use usability regression (new candidate)
+
+On a fresh disposable test installation, the inline welcome guide identifies example tasks. Choose **Keep examples** to retain the existing scripted fixture, or **Remove examples** to start empty (modified examples and personal tasks must remain). From Home, the widget icon immediately opens **On your phone**; the same section is first in Settings (gear icon). Check the home-screen widget status before and after accepting a launcher pin request; when unsupported, follow manual Widgets instructions. Enable **Lock Screen card**, deny notifications once and verify Planner reports Android's blocked state; allow notifications and refresh setup status, then validate the actual secure lock screen. **Hide task titles outside Planner** covers widget, lock-screen card and reminders, not the app itself. Completed Tasks now confirms bulk clear; test Cancel, restoration, and protection of recurring tasks.
