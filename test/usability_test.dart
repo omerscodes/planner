@@ -225,6 +225,11 @@ void main() {
     final phoneHelp = find.text('Phone-specific help');
     await tester.ensureVisible(phoneHelp);
     await tester.pumpAndSettle();
+    final guideScroll = find.descendant(of: find.byType(AlertDialog), matching: find.byType(Scrollable));
+    for (var i = 0; i < 20 && phoneHelp.hitTestable().evaluate().isEmpty; i++) {
+      await tester.drag(guideScroll.first, const Offset(0, -180));
+      await tester.pumpAndSettle();
+    }
     expect(phoneHelp.hitTestable(), findsOneWidget);
     await tester.tap(phoneHelp.hitTestable());
     await tester.pumpAndSettle();

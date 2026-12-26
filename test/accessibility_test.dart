@@ -170,8 +170,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.accentId, 'blue');
     final menu = find.byTooltip('List actions: Important Tasks');
-    await tester.ensureVisible(menu);
-    await tester.tap(menu);
+    // The optional setup section makes Settings taller. The list actions
+    // live in a nested non-scrolling reorder list, so scroll the outer sheet.
+    for (var i = 0; i < 12 && menu.hitTestable().evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+      await tester.pumpAndSettle();
+    }
+    expect(menu.hitTestable(), findsOneWidget);
+    await tester.tap(menu.hitTestable());
     await tester.pumpAndSettle();
     await tester.tap(find.text('Move down'));
     await tester.pumpAndSettle();

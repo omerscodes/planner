@@ -71,6 +71,24 @@ def control(text, *, exact=False, scroll=False, up=False):
 def tap(text, **opts): ui.tap(control(text, **opts))
 
 
+def dialog_label(text):
+    """Scroll inside the actual dialog content, not over its fixed actions."""
+    for _ in range(15):
+        root = ui.hierarchy()
+        matches = [n for n in app_nodes(root) if text in label(n) and
+                   bounds(n)[2] > bounds(n)[0] and bounds(n)[3] > bounds(n)[1]]
+        if matches:
+            return next((n for n in matches if n.get('clickable') == 'true'), matches[0])
+        areas = [bounds(n) for n in app_nodes(root) if n.get('scrollable') == 'true']
+        if not areas:
+            raise RuntimeError('Guide provides no scrollable content')
+        a, b, c, d = max(areas, key=lambda v: (v[2]-v[0]) * (v[3]-v[1]))
+        adb('shell', 'input', 'swipe', str((a+c)//2), str(b+int((d-b)*.82)),
+            str((a+c)//2), str(b+int((d-b)*.18)), '450')
+        time.sleep(.4)
+    raise RuntimeError('Guide does not expose: ' + text)
+
+
 def field(value, replace=False):
     root = ui.hierarchy()
     nodes = sorted((n for n in app_nodes(root) if n.get('class') == 'android.widget.EditText'), key=lambda n: bounds(n)[1])
@@ -216,9 +234,13 @@ try:
     tap('Widget and lock-screen setup', scroll=True, up=True)
     ui.wait_for('Add home widget', 'Notification settings', 'Close')
     ui.shot('widget-manual-instructions')
+    ui.tap(dialog_label('Phone-specific help'))
+    dialog_label('Samsung Galaxy:')
+    ui.shot('manufacturer-help')
+    dialog_label('Xiaomi / Redmi / POCO:')
     tap('Close', exact=True)
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
-    note('Explicit Android grant updates posted-card status immediately; privacy remains enabled and manual widget guide reachable')
+    note('Explicit Android grant updates posted-card status immediately; privacy remains enabled and manual widget/OEM help reachable')
 
     ui.stage = 'confirm-bulk-clear'
     tap('Mark complete: ' + EDITED, exact=True, scroll=True)

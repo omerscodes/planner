@@ -33,3 +33,7 @@ Official background/reference (checked 2026-12-26; paths vary by firmware and lo
 - Regression tests cover no unsolicited permission call, explicit denial and subsequent grant, permission missing vs legacy/unknown states, save with denied permission, privacy and scrollable manufacturer help at 200% text size. Android UIAutomator tests actual permission dialog choice, saving and restoring tasks after denial, no new prompt on save or lock toggle, explicit retry/grant, and observed card status. Existing native/action/widget, release and background suites remain applicable.
 - Actual test results are recorded separately below after execution. Emulator results do not verify all manufacturers or a human first-use study. Physical device tests must include denial/dismissal, permanent denial/system settings, older OS, actual launcher cancellation or unsupported pin, OEM notification visibility, font scale/TalkBack, and app-specific battery restrictions.
 
+
+### Initial verification
+
+The initial CI attempt at 5520e5f ran 131 Flutter/Dart tests (129 passed, 2 failed). The new 200% guide test found an actual AlertDialog overflow; the title and guide now share a scrollable viewport and the narrow/large-text dialog has wider available space. An existing Settings reorder test also attempted an off-screen tap as the optional setup section grew, so it now scrolls the outer settings list until the control is hit-testable. Both assertions remain enabled. Local audit-harness tests passed 26/26; store-material packaging completed successfully. Further results follow.

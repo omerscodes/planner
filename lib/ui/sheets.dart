@@ -775,8 +775,15 @@ class _WidgetSetupDialogState extends State<_WidgetSetupDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    // Let the title scroll too, so large text cannot squeeze the guide out
+    // of the viewport when actions wrap. Keep the ordinary Material dialog.
+    scrollable: true,
+    insetPadding: EdgeInsets.symmetric(
+      horizontal: MediaQuery.textScalerOf(context).scale(16) > 20 ? 16 : 40,
+      vertical: 16,
+    ),
     title: const Text('Widget and lock-screen setup'),
-    content: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+    content: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       if (_feedback != null) ...[
         const SizedBox(height: 12),
         Semantics(liveRegion: true, child: Text(_feedback!)),
@@ -814,7 +821,7 @@ class _WidgetSetupDialogState extends State<_WidgetSetupDialog> {
           Text('If no Android permission prompt appears, use Notification settings or Android Settings → Apps → Planner → Notifications. Do not disable your screen lock or uninstall Planner to fix setup.'),
         ],
       ),
-    ])),
+    ]),
     actions: [
       TextButton(onPressed: _requesting ? null : _pin, child: const Text('Add home widget')),
       TextButton(onPressed: widget.store.openNotificationSettings, child: const Text('Notification settings')),
