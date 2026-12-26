@@ -90,14 +90,39 @@ def dialog_label(text):
 
 
 def field(value, replace=False):
-    root = ui.hierarchy()
-    nodes = sorted((n for n in app_nodes(root) if n.get('class') == 'android.widget.EditText'), key=lambda n: bounds(n)[1])
-    if not nodes: raise RuntimeError('No visible edit field')
-    ui.tap(nodes[0])
+    def first_field():
+        nodes = sorted((n for n in app_nodes(ui.hierarchy()) if n.get('class') == 'android.widget.EditText'), key=lambda n: bounds(n)[1])
+        if not nodes: raise RuntimeError('No visible edit field')
+        return nodes[0]
+
+    ui.tap(first_field())
+    for _ in range(10):
+        node = first_field()
+        if node.get('focused') == 'true':
+            break
+        time.sleep(.3)
+    else:
+        raise RuntimeError('Text field did not receive input focus')
+    # Wait for focus/IME layout, then clear more than the existing length.
+    # Re-check the Android text before saving, rather than treating missed
+    # adb key events as an application data-persistence failure.
+    time.sleep(.5)
     if replace:
-        adb('shell', 'input', 'keyevent', 'KEYCODE_MOVE_END')
-        for _ in range(len(TASK)): adb('shell', 'input', 'keyevent', 'KEYCODE_DEL')
+        for _ in range(3):
+            old = first_field().get('text', '')
+            if not old:
+                break
+            adb('shell', 'input', 'keyevent', 'KEYCODE_MOVE_END')
+            adb('shell', 'input', 'keyevent', *(['KEYCODE_DEL'] * (len(old) + 4)))
+            time.sleep(.3)
+        assert not first_field().get('text', ''), 'Input driver did not clear the existing title'
     adb('shell', 'input', 'text', value.replace(' ', '%s'))
+    for _ in range(10):
+        actual = first_field().get('text', '')
+        if actual == value:
+            return
+        time.sleep(.3)
+    raise RuntimeError(f'Input driver entered {actual!r}, expected {value!r}')
 
 
 def hide_keyboard():
