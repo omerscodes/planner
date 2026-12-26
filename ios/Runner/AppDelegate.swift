@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import WidgetKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
@@ -11,6 +12,35 @@ import UIKit
         ReminderManager.shared.setup()
 
         if let registrar = self.registrar(forPlugin: "PlannerNative") {
+            // Keep the App Group and key used by existing installations.
+            let widget = FlutterMethodChannel(
+                name: "com.planner.app/widget",
+                binaryMessenger: registrar.messenger()
+            )
+            widget.setMethodCallHandler { call, result in
+                guard let defaults = UserDefaults(suiteName: "group.com.planner.app") else {
+                    result(FlutterError(code: "app_group", message: "Widget storage unavailable", details: nil))
+                    return
+                }
+                switch call.method {
+                case "read":
+                    result(defaults.string(forKey: "planner_state_json"))
+                case "publish":
+                    guard let args = call.arguments as? [String: Any],
+                          let raw = args["json"] as? String else {
+                        result(FlutterError(code: "bad_args", message: "json required", details: nil))
+                        return
+                    }
+                    defaults.set(raw, forKey: "planner_state_json")
+                    if #available(iOS 14.0, *) {
+                        WidgetCenter.shared.reloadTimelines(ofKind: "PlannerWidget")
+                    }
+                    result(true)
+                default:
+                    result(FlutterMethodNotImplemented)
+                }
+            }
+
             let lock = FlutterMethodChannel(
                 name: "com.planner.app/lockscreen",
                 binaryMessenger: registrar.messenger()

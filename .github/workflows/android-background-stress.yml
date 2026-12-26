@@ -1,0 +1,209 @@
+name: Android background and synchronization stress
+on:
+  push:
+    branches: [main, feature/android-phase3-device-qa]
+    paths:
+      - '.github/workflows/android-background-stress.yml'
+      - 'qa/android/**'
+      - 'qa/dart/**'
+      - 'lib/**'
+      - 'assets/**'
+      - 'android/**'
+      - 'pubspec.*'
+  workflow_dispatch:
+    inputs:
+      reuse_build_run:
+        description: Optional completed stress-build run ID (same app and QA fixture sources)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      REUSE_RUN: ${{ inputs.reuse_build_run || (github.event.before == '9e6055368c7ae2bf0287fc23efa5529928411d99' && '51643334962' || '') }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate optional existing stress build provenance
+        if: env.REUSE_RUN != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$REUSE_RUN" =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN")
+          sha=$(jq -er 'select(.path == ".github/workflows/android-background-stress.yml") | .head_sha' <<<"$run")
+          git merge-base --is-ancestor "$sha" HEAD
+          while IFS= read -r path; do
+            case "$path" in
+              ''|.github/workflows/android-background-stress.yml|qa/android/background_stress.py|docs/*) ;;
+              *) echo "Existing APKs do not match source: $path"; exit 1 ;;
+            esac
+          done < <(git diff --no-renames --name-only "$sha" HEAD)
+          for attempt in $(seq 1 30); do
+            jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN/jobs?per_page=100")
+            status=$(jq -r '.jobs[] | select(.name == "build") | .conclusion // "pending"' <<<"$jobs")
+            [[ "$status" == success ]] && exit 0
+            [[ "$status" == failure || "$status" == cancelled ]] && exit 1
+            sleep 10
+          done
+          exit 1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: env.REUSE_RUN != ''
+        with:
+          name: planner-background-stress-apks
+          run-id: ${{ env.REUSE_RUN }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/stress-apks
+      - name: Verify reused artifact hashes
+        if: env.REUSE_RUN != ''
+        working-directory: ${{ runner.temp }}/stress-apks
+        run: sha256sum -c SHA256SUMS
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        if: env.REUSE_RUN == ''
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: true
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: env.REUSE_RUN == ''
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-planner-gradle-stress-${{ hashFiles('tool/bootstrap_android.py','pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-planner-gradle-v1-
+            ${{ runner.os }}-planner-release-gradle-
+      - name: Generate locked Flutter project and copy QA-only tests
+        if: env.REUSE_RUN == ''
+        run: |
+          flutter create --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/stress-app"
+          python3 tool/bootstrap_android.py . "$RUNNER_TEMP/stress-app"
+          cp qa/android/PlannerBackgroundStressTest.kt "$RUNNER_TEMP/stress-app/android/app/src/androidTest/kotlin/com/planner/app/"
+          mkdir -p "$RUNNER_TEMP/stress-app/android/app/src/debug/kotlin/com/planner/app"
+          cp qa/android/StressQaReceiver.kt "$RUNNER_TEMP/stress-app/android/app/src/debug/kotlin/com/planner/app/"
+          python3 - "$RUNNER_TEMP/stress-app/android/app/src/debug/AndroidManifest.xml" <<'PYQA'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          source = p.read_text()
+          receiver = '<application><receiver android:name=".StressQaReceiver" android:exported="true" android:permission="android.permission.DUMP" /></application>'
+          assert '</manifest>' in source and '<application' not in source
+          p.write_text(source.replace('</manifest>', receiver + '</manifest>'))
+          PYQA
+          cp qa/dart/background_stress_test.dart "$RUNNER_TEMP/stress-app/test/"
+          cd "$RUNNER_TEMP/stress-app"
+          flutter pub get --enforce-lockfile
+      - name: Advanced SQLite concurrency and journal fault-injection test
+        if: env.REUSE_RUN == ''
+        working-directory: ${{ runner.temp }}/stress-app
+        run: |
+          set -o pipefail
+          sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+          flutter test test/background_stress_test.dart --reporter expanded | tee "$RUNNER_TEMP/dart-stress.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && env.REUSE_RUN == ''
+        with:
+          name: planner-dart-stress
+          path: ${{ runner.temp }}/dart-stress.txt
+          if-no-files-found: warn
+      - name: Assemble matching debug target and QA instrumentation APKs
+        if: env.REUSE_RUN == ''
+        working-directory: ${{ runner.temp }}/stress-app
+        run: |
+          bash "$GITHUB_WORKSPACE/tool/android_build_retry.sh"
+          cd android
+          ./gradlew :app:assembleDebugAndroidTest --stacktrace
+          mkdir -p "$RUNNER_TEMP/stress-apks"
+          cp ../build/app/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/stress-apks/target.apk"
+          cp ../build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/stress-apks/test.apk"
+          cd "$RUNNER_TEMP/stress-apks"
+          sha256sum target.apk test.apk > SHA256SUMS
+      - name: Sign both QA APKs with one disposable key and verify matching certs
+        working-directory: ${{ runner.temp }}/stress-apks
+        run: |
+          set -euo pipefail
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          test -x "$signer"
+          key="$RUNNER_TEMP/stress-only.jks"
+          trap 'rm -f "$key"' EXIT
+          keytool -genkeypair -alias stress -keystore "$key" -storepass disposableqa -keypass disposableqa -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Planner disposable stress QA" -noprompt
+          for name in target test; do
+            "$signer" sign --ks "$key" --ks-key-alias stress --ks-pass pass:disposableqa --key-pass pass:disposableqa --out "$name.signed.apk" "$name.apk"
+            mv "$name.signed.apk" "$name.apk"
+            rm -f "$name.signed.apk.idsig"
+            "$signer" verify --print-certs "$name.apk" > "$name-cert.txt"
+            cat "$name-cert.txt"
+            sed -nE 's/^.*certificate SHA-256 digest: ([[:xdigit:]]{64})[[:space:]]*$/\1/p' "$name-cert.txt" | sort -u > "$name-fingerprint.txt"
+            test "$(wc -l < "$name-fingerprint.txt")" -eq 1
+          done
+          cmp target-fingerprint.txt test-fingerprint.txt
+          sha256sum target.apk test.apk > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: planner-background-stress-apks
+          path: ${{ runner.temp }}/stress-apks
+          if-no-files-found: error
+
+  stress:
+    name: API ${{ matrix.api }} / ${{ matrix.page }}B
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 30
+            page: 4096
+            target: google_apis
+          - api: 35
+            page: 16384
+            target: google_apis_ps16k
+          - api: 36
+            page: 4096
+            target: google_apis
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: planner-background-stress-apks
+          path: ${{ runner.temp }}/stress-apks
+      - name: Verify test APK hashes
+        working-directory: ${{ runner.temp }}/stress-apks
+        run: sha256sum -c SHA256SUMS
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Concurrent native stress, actual reboot, Doze, background clicks and SQLite state
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          ram-size: 4096M
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: PYTHONPATH=tool python3 qa/android/background_stress.py "$RUNNER_TEMP/stress-evidence" "$RUNNER_TEMP/stress-apks/target.apk" "$RUNNER_TEMP/stress-apks/test.apk" "${{ matrix.api }}" "${{ matrix.page }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: planner-stress-api-${{ matrix.api }}-page-${{ matrix.page }}
+          path: ${{ runner.temp }}/stress-evidence
+          if-no-files-found: warn

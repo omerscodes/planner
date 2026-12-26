@@ -37,7 +37,7 @@ class PTokens {
     border: Color(0x14000000),
     text: Color(0xFF14161B),
     subtext: Color(0xFF6B7080),
-    ring: Color(0xFFB4B8C4),
+    ring: Color(0xFF707887),
     fill: Color(0xFF14161B),
     onFill: Color(0xFFFFFFFF),
   );
@@ -46,17 +46,42 @@ class PTokens {
       Theme.of(c).brightness == Brightness.dark ? dark : light;
 }
 
+/// Relative-luminance contrast (WCAG AA for ordinary text).
+double contrastRatio(Color a, Color b) {
+  final x = a.computeLuminance();
+  final y = b.computeLuminance();
+  return x > y ? (x + .05) / (y + .05) : (y + .05) / (x + .05);
+}
+
+Color contrastingForeground(Color color) =>
+    contrastRatio(color, Colors.black) >= contrastRatio(color, Colors.white)
+        ? Colors.black : Colors.white;
+
+/// Keep the selected hue, adjusting only the tone required on light/dark surfaces.
+Color accessibleAccent(Color accent, PTokens t) {
+  final target = t == PTokens.light ? Colors.black : Colors.white;
+  for (var step = 0; step <= 100; step++) {
+    final candidate = Color.lerp(accent, target, step / 100)!;
+    if (contrastRatio(candidate, t.bg) >= 4.5 &&
+        contrastRatio(candidate, t.card) >= 4.5) return candidate;
+  }
+  return target;
+}
+
 ThemeData buildTheme(Brightness b, [Color accent = accentA]) {
   final t = b == Brightness.dark ? PTokens.dark : PTokens.light;
+  final primary = accessibleAccent(accent, t);
   return ThemeData(
     brightness: b,
+    materialTapTargetSize: MaterialTapTargetSize.padded,
+    visualDensity: VisualDensity.standard,
     useMaterial3: true,
     scaffoldBackgroundColor: t.bg,
     canvasColor: t.sheet,
     colorScheme: ColorScheme.fromSeed(seedColor: accent, brightness: b).copyWith(
       surface: t.bg,
-      primary: accent,
-      onPrimary: accent.computeLuminance() > 0.5 ? Colors.black : Colors.white,
+      primary: primary,
+      onPrimary: contrastingForeground(primary),
     ),
     textTheme: Typography.material2021().black.apply(
           bodyColor: t.text,

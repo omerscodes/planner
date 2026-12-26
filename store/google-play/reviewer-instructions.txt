@@ -1,0 +1,8 @@
+Planner does not require an account, subscription, invitation or login. All app features are accessible after installation. Example tasks are included on a fresh install.
+
+1. Open Planner and tap + to create a task. Add a title, select a list, optionally choose a due date, reminder, tag or priority, then tap Add task.
+2. Tap the circle beside a task to mark it complete. Open Completed Tasks to restore it.
+3. Open Settings (top-right profile icon) and Widget and lock-screen setup. Add the Planner widget through the device's launcher widget picker. Tap a task checkbox in the widget to complete it.
+4. In Planner Settings, enable Lock Screen card, then tap Allow notifications explicitly on Android 13+ if permission is missing (or use Android notification settings). Notifications are optional; tasks and the home-screen widget work without them. Lock the phone and expand Planner's notification if the device permits. The card uses native Android notification actions; security settings may require unlocking. It does not dismiss or bypass the secure keyguard.
+5. Enable Hide task titles in Settings to see descriptive task placeholders on external surfaces. Turn it off to show actual titles again.
+6. Planner is offline. No login details or special test hardware are required to use the in-app lists; the optional widget and lock-screen card depend on device support and notification settings.

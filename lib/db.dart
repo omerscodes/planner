@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -28,6 +29,8 @@ class PlannerDb {
   String? _filePath;
 
   Future<Database>? _opening;
+  int? _checkpointGeneration;
+  Future<void> _checkpointTail = Future.value();
 
   Future<Database> get _database {
     final open = _db;
@@ -137,18 +140,31 @@ class PlannerDb {
   Future<void> close() async {
     final opening = _opening;
     if (opening != null) await opening;
+    await _checkpointTail;
     final current = _db;
     _db = null;
+    _checkpointGeneration = null;
     await current?.close();
   }
 
   /// Save a consistent local checkpoint to one of two independently replaced slots.
-  Future<void> checkpoint() async {
+  Future<void> checkpoint() {
+    // One private writer; serialize overlapping requests and only advance the
+    // generation after a successful flushed, atomic replacement.
+    final run = _checkpointTail.then((_) => _writeCheckpoint());
+    _checkpointTail = run.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return run;
+  }
+
+  Future<void> _writeCheckpoint() async {
     final d = await _database;
     final file = _filePath;
     if (file == null || file == inMemoryDatabasePath) return;
-    final previous = await _readBackups(file);
-    final generation = previous.isEmpty ? 1 : previous.first.generation + 1;
+    if (_checkpointGeneration == null) {
+      final previous = await _readBackups(file);
+      _checkpointGeneration = previous.isEmpty ? 0 : previous.first.generation;
+    }
+    final generation = _checkpointGeneration! + 1;
     final data = await d.transaction((txn) async {
       return {
         'format': 1,
@@ -159,11 +175,19 @@ class PlannerDb {
       };
     });
     // Never checkpoint a half-initialized database.
-    if (_Backup.parse(data) == null) return;
+    if (_Backup.parse(data) == null) {
+      throw const FormatException('Checkpoint validation failed');
+    }
     final destination = '$file.backup.${generation % 2}.json';
     final temporary = File('$destination.tmp');
-    await temporary.writeAsString(jsonEncode(data), flush: true);
+    final payload = jsonEncode(data);
+    await temporary.writeAsString(jsonEncode({
+      'format': 2,
+      'payload': payload,
+      'sha256': sha256.convert(utf8.encode(payload)).toString(),
+    }), flush: true);
     await temporary.rename(destination);
+    _checkpointGeneration = generation;
   }
 
   Future<List<_Backup>> _readBackups(String file) async {
@@ -256,8 +280,8 @@ class PlannerDb {
   Future<void> saveCategories(List<Category> list) async =>
       (await _ops).saveCategories(list);
 
-  Future<void> saveTasks(List<Task> list, {bool keepStamps = false}) async =>
-      (await _ops).saveTasks(list, keepStamps: keepStamps);
+  Future<void> saveTasks(List<Task> list, {bool keepStamps = false}) =>
+      transaction((txn) => txn.saveTasks(list, keepStamps: keepStamps));
 
   Future<void> deleteTask(String id) async =>
       (await _ops).deleteTask(id);
@@ -271,6 +295,9 @@ class PlannerDb {
   Future<String?> getMeta(String key) async =>
       (await _ops).getMeta(key);
 
+  Future<Map<String, String?>> getMetas(Iterable<String> keys) async =>
+      (await _ops).getMetas(keys);
+
   Future<void> setMeta(String key, String value) async =>
       (await _ops).setMeta(key, value);
 
@@ -282,6 +309,11 @@ class PlannerDb {
       }
     });
   }
+
+  /// Retire receipts left behind by a crash after native acknowledgment.
+  /// Only call with a successfully read native journal; never guess on error.
+  Future<void> pruneNativeReceipts(Set<String> activeIds) =>
+      transaction((txn) => txn.pruneNativeReceipts(activeIds));
 
   /// Runs [action] atomically: if it throws, nothing it wrote is kept.
   ///
@@ -309,6 +341,17 @@ class PlannerTxn {
   Future<List<Task>> tasks() async {
     final rows = await _e.query('tasks', orderBy: 'createdAt ASC, id ASC');
     return rows.map(Task.fromRow).toList();
+  }
+
+  Future<List<Task>> tasksInCategory(String categoryId) async {
+    final rows = await _e.query('tasks', where: 'categoryId = ?',
+        whereArgs: [categoryId], orderBy: 'createdAt ASC, id ASC');
+    return rows.map(Task.fromRow).toList();
+  }
+
+  Future<Task?> task(String id) async {
+    final rows = await _e.query('tasks', where: 'id = ?', whereArgs: [id], limit: 1);
+    return rows.isEmpty ? null : Task.fromRow(rows.single);
   }
 
   Future<void> saveCategories(List<Category> list) async {
@@ -376,6 +419,20 @@ class PlannerTxn {
       where: 'isDone = 1 AND categoryId NOT IN '
           '(SELECT id FROM categories WHERE resetHour IS NOT NULL)');
 
+  Future<void> pruneNativeReceipts(Set<String> activeIds) async {
+    const prefix = 'nativeAction_';
+    final rows = await _e.query('meta', columns: ['key'],
+        where: 'substr(key, 1, ?) = ?', whereArgs: [prefix.length, prefix]);
+    final batch = _e.batch();
+    for (final row in rows) {
+      final key = row['key'] as String;
+      if (!activeIds.contains(key.substring(prefix.length))) {
+        batch.delete('meta', where: 'key = ?', whereArgs: [key]);
+      }
+    }
+    await batch.commit(noResult: true);
+  }
+
   Future<void> deleteMeta(String key) async =>
       _e.delete('meta', where: 'key = ?', whereArgs: [key]);
 
@@ -385,6 +442,22 @@ class PlannerTxn {
   Future<String?> getMeta(String key) async {
     final rows = await _e.query('meta', where: 'key = ?', whereArgs: [key]);
     return rows.isEmpty ? null : rows.first['value'] as String?;
+  }
+
+  Future<Map<String, String?>> getMetas(Iterable<String> keys) async {
+    final ids = keys.toSet().toList();
+    final result = <String, String?>{};
+    // Keep comfortably below SQLite's minimum bind-variable limit.
+    for (var start = 0; start < ids.length; start += 400) {
+      final chunk = ids.skip(start).take(400).toList();
+      final rows = await _e.query('meta',
+          where: 'key IN (${List.filled(chunk.length, '?').join(',')})',
+          whereArgs: chunk);
+      for (final row in rows) {
+        result[row['key'] as String] = row['value'] as String?;
+      }
+    }
+    return result;
   }
 
   Future<void> setMeta(String key, String value) async {
@@ -402,7 +475,13 @@ class _Backup {
 
   static _Backup? parse(Object? raw) {
     try {
-      final json = raw as Map;
+      var json = raw as Map;
+      if (json['format'] == 2) {
+        final payload = json['payload'] as String;
+        final digest = sha256.convert(utf8.encode(payload)).toString();
+        if (json['sha256'] != digest) return null;
+        json = jsonDecode(payload) as Map;
+      }
       if (json['format'] != 1 || json['generation'] is! int ||
           (json['generation'] as int) < 1) return null;
       final categories = (json['categories'] as List)

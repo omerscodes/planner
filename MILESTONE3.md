@@ -21,6 +21,9 @@ Add to `AndroidManifest.xml` (the `<uses-permission>` lines go above `<applicati
 <receiver android:name=".PlannerBootReceiver" android:exported="false">
     <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.TIME_SET" />
+        <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
     </intent-filter>
 </receiver>
 ```
@@ -28,9 +31,9 @@ Set `android:name=".MainActivity"` on your activity if it isn't already.
 
 ## Behavior and limits
 - Turning on "Lock Screen card" in settings starts the Live Activity (iOS) or posts the ongoing notification (Android; asks for notification permission on 13+).
-- Taps on rings and page controls update `planner_state_json` in the background; the app merges them on resume.
+- Taps update a durable Android action journal; the app applies it to SQLite and republishes the snapshot on resume. iOS uses legacy snapshot reconciliation.
 - iOS: `<` `>` wrap around. Lock Screen Live Activities max out near 160 pt, so a page is 4 rows. The system ends an activity after about 8 hours; the app restarts it on resume if it is older than 6 hours.
-- Android: "Next ›" wraps around, "Manage" and the title open the app. Rows per page are 5. Whether a tap works on a *secure* lock screen without unlocking is controlled by the system, and many devices ask to unlock first. The user must also allow notification content on the lock screen. Users can dismiss ongoing notifications on Android 14+; the app re-posts it on resume.
+- Android: "Next ›" wraps around, "Manage" and the title open the app. Rows per page are 5; the home widget fits 2–7 rows based on its available height. Whether a tap works on a *secure* lock screen without unlocking is controlled by the system, and many devices ask to unlock first. The user must also allow notification content on the lock screen. Users can dismiss ongoing notifications on Android 14+; the app re-posts it on resume.
 - `currentPage` is one shared value, so surfaces with different page sizes (Home widget vs lock screen) can land on different rows for the same page number.
 
 ## Build checklist (from code review)

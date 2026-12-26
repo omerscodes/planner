@@ -3,13 +3,23 @@ name: CI
 on:
   push:
   workflow_dispatch:
+    inputs:
+      upgrade_baseline_run:
+        description: 'Optional earlier CI run ID for an in-place APK upgrade regression'
+        required: false
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
   flutter:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Locate Planner sources (unzips planner-updated.zip if present)
         run: |
@@ -21,13 +31,14 @@ jobs:
           fi
           echo "SRC=$(realpath "$SRC")" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
+          flutter-version: "3.50.4"
           channel: stable
           cache: true
 
@@ -39,9 +50,25 @@ jobs:
           flutter create --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/planner_app"
           python3 "$SRC/tool/bootstrap_android.py" "$SRC" "$RUNNER_TEMP/planner_app"
 
+      - name: Derive Gradle cache key
+        id: gradle-key
+        working-directory: ${{ runner.temp }}/planner_app
+        run: |
+          fingerprint=$( (flutter --version --machine; cat android/gradle/wrapper/gradle-wrapper.properties; cat android/settings.gradle*; cat android/app/build.gradle*) | sha256sum | cut -d' ' -f1)
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-planner-gradle-v1-${{ steps.gradle-key.outputs.fingerprint }}
+          restore-keys: ${{ runner.os }}-planner-gradle-v1-
+
       - name: Pub get
         working-directory: ${{ runner.temp }}/planner_app
-        run: flutter pub get
+        run: |
+          if [ -f pubspec.lock ]; then flutter pub get --enforce-lockfile; else flutter pub get; fi
 
       - name: Analyze (errors and warnings fail; infos are reported only)
         working-directory: ${{ runner.temp }}/planner_app
@@ -51,21 +78,185 @@ jobs:
         working-directory: ${{ runner.temp }}/planner_app
         run: flutter test
 
+      - name: Calendar day and reminder instant in opposite system time zones
+        working-directory: ${{ runner.temp }}/planner_app
+        run: |
+          set -euo pipefail
+          for zone in Pacific/Kiritimati America/Los_Angeles; do
+            TZ="$zone" flutter test test/edge_case_test.dart --plain-name "calendar due day and reminder instant round trip independently of local zone" --reporter expanded
+          done
+
       - name: Build Android debug APK
         working-directory: ${{ runner.temp }}/planner_app
-        run: flutter build apk --debug
+        run: |
+          bash "$SRC/tool/android_build_retry.sh"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: planner-debug-apk
           path: ${{ runner.temp }}/planner_app/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
 
+      - name: Enable KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Android API 34 runtime and native integration tests
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: bash "$SRC/tool/android_emulator_test.sh" "$RUNNER_TEMP/planner_app" "$RUNNER_TEMP/android-qa"
+
+      - name: Upload emulator evidence and test reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: planner-android-emulator-qa
+          path: |
+            ${{ runner.temp }}/android-qa
+            ${{ runner.temp }}/planner_app/build/app/outputs/androidTest-results/connected
+            ${{ runner.temp }}/planner_app/build/app/reports/androidTests/connected
+          if-no-files-found: warn
+
+      - name: Collect matching native test APKs
+        run: |
+          outputs="$RUNNER_TEMP/planner_app/build/app/outputs/apk"
+          mkdir -p "$RUNNER_TEMP/native-apks"
+          cp "$outputs/debug/app-debug.apk" "$RUNNER_TEMP/native-apks/target.apk"
+          cp "$outputs/androidTest/debug/app-debug-androidTest.apk" "$RUNNER_TEMP/native-apks/test.apk"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: planner-native-test-apks
+          path: ${{ runner.temp }}/native-apks
+          if-no-files-found: error
+
+  android-compat:
+    needs: flutter
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35, 36]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: planner-debug-apk
+          path: ${{ runner.temp }}/compat-app
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: planner-native-test-apks
+          path: ${{ runner.temp }}/compat-native
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Launch, restart and native integration tests
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: bash tool/android_compat_test.sh "$RUNNER_TEMP/compat-app/app-debug.apk" "$RUNNER_TEMP/compat-native" "$RUNNER_TEMP/compat-qa"
+
+      - name: Upload compatibility evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: planner-android-api-${{ matrix.api }}-qa
+          path: ${{ runner.temp }}/compat-qa
+          if-no-files-found: warn
+
+  android-upgrade:
+    needs: flutter
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Resolve previous build
+        id: baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_SHA: ${{ github.event.before }}
+          REQUESTED_RUN: ${{ inputs.upgrade_baseline_run }}
+        run: |
+          run_id="$REQUESTED_RUN"
+          if [ -z "$run_id" ]; then
+            # A failed intermediate CI run might not have produced an APK.
+            # Prefer the immediate previous build, then the latest earlier
+            # artifact from this same branch (never the current candidate).
+            artifacts=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name=planner-debug-apk -f per_page=100)
+            run_id=$(jq -r --arg sha "$PREVIOUS_SHA" --arg current "$GITHUB_SHA" --arg branch "$GITHUB_REF_NAME" '
+              [.artifacts[] | select(.expired == false and .workflow_run.head_sha != $current and .workflow_run.head_branch == $branch)]
+              | sort_by(.created_at) | reverse
+              | (map(select(.workflow_run.head_sha == $sha)) | first) // first
+              | .workflow_run.id // empty' <<<"$artifacts")
+          fi
+          if [[ "$run_id" =~ ^[0-9]+$ ]]; then
+            echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No prior APK available; manually dispatch CI with an earlier baseline run ID."
+          fi
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: steps.baseline.outputs.run_id != ''
+        with:
+          name: planner-debug-apk
+          run-id: ${{ steps.baseline.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/upgrade-old
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: steps.baseline.outputs.run_id != ''
+        with:
+          name: planner-debug-apk
+          path: ${{ runner.temp }}/upgrade-new
+      - name: Enable KVM
+        if: steps.baseline.outputs.run_id != ''
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify old-to-new in-place APK update
+        if: steps.baseline.outputs.run_id != ''
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: bash tool/android_upgrade_test.sh "$RUNNER_TEMP/upgrade-old/app-debug.apk" "$RUNNER_TEMP/upgrade-new/app-debug.apk" "$RUNNER_TEMP/upgrade-qa"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.baseline.outputs.run_id != ''
+        with:
+          name: planner-android-upgrade-qa
+          path: ${{ runner.temp }}/upgrade-qa
+          if-no-files-found: warn
+
   swift-shared:
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Locate Planner sources (unzips planner-updated.zip if present)
         run: |
