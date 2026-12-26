@@ -96,6 +96,10 @@ are outside the Android release audit. See
 - [Google Play intellectual property policy](https://support.google.com/googleplay/android-developer/answer/9888072)
 - [Google Play third-party SDK notices](https://support.google.com/googleplay/android-developer/answer/10358880)
 - [Google Play SDK Index](https://support.google.com/googleplay/android-developer/answer/12034434)
+- [AndroidX Loader release notes](https://developer.android.com/jetpack/androidx/releases/loader)
+- [AndroidX ViewPager release notes](https://developer.android.com/jetpack/androidx/releases/viewpager)
+- [Google Play target API requirements](https://developer.android.com/google/play/requirements/target-sdk)
+- [Android 16 KB page-size support](https://developer.android.com/guide/practices/page-sizes)
 
 Google Play can report SDK warnings based on the final uploaded artifact;
 a clean local dependency report does not replace that account-specific check.
@@ -111,3 +115,30 @@ The successful [dependency evidence workflow](https://github.com/omerscodes/plan
 - **Flutter native engine:** the baseline APK's engine/Pub collection contains 1,683 sections and 121 unique group names; the complete collection covers permissive and mixed SDK terms, including Unicode, LLVM exceptions and CC0/public-domain Ahem test-font notices. No GNU GPL/LGPL or MPL license text was identified by the manifest scan; mentions in LLVM exception text are not a GPL distribution finding. The exact binary contains only libapp.so and libflutter.so for each included ABI. The SDK notice collection is not a per-ABI SBOM: the engine's internal libraries are not independently enumerated by the Maven or Pub resolver. OS-provided SQLite, OS fonts, and Android platform libraries are not separate bundled binaries. No rights are asserted for those platform components.
 
 The [dependency list](ANDROID_DEPENDENCY_INVENTORY.md) is the detailed per-package record. This audit covers resolved release dependencies, SDK-distributed notices, artifact structure, and inspected art. It does not prove every linked engine component is reachable, independently clear every patent/trademark, or replace a counsel-reviewed license conclusion. The final OSV scan and version metadata checks are part of release CI.
+
+
+## Verified release evidence (5f119fabeaf0439fc585e1322a0093eb0188d8a9)
+
+The [release run](https://github.com/omerscodes/planner/actions/runs/51917673475) successfully built, signed with a disposable QA key, and audited both release-mode archives. This was **not** a Play-upload bundle or production signing operation. The exact target package, version (1.0.0+5), API 26 minimum and API 36 target, expected permission list, disabled backup/cleartext, non-debuggable flag, native alignment, and bundle structure all passed release checks. Android 16 KB runtime was exercised on API 35; API 36 was exercised at 4 KB. Both passed and task completion persisted through relaunch. The automatic notices and Material Icons font are byte-identical to the previous candidate; all 121 notice group names and 1,683 sections remain, and the supplement is present with matching digest in both archives. The generated Flutter icon fallback PNGs are absent. All six packaged native library entries (libapp.so/libflutter.so on three ABIs) match the approved set.
+
+- QA APK: 52,288,819 bytes; SHA-256 `b788907e0447f774f55d6c1805c485eda67c3dca6a2c2b2fbf89e3b88b9ff18b`.
+- QA AAB: 51,690,952 bytes; SHA-256 `46c00d76341f6d07da8ad49132df0c9d828af3c4cbe60be60692be86accbeed6`.
+- License supplement: SHA-256 `0915fa8573019adcac006cd6d217e3544ce822ce2351c00d32583b824f90162e`.
+- Universal APK is 4,322 bytes smaller than the preceding QA candidate; bundletool estimates 8,315,705 bytes for an ARM64 API 35 delivery. These are build measurements, not installed storage size or a promise of Play download size.
+- Local independent extraction/checksum/gate verification of both downloaded archives passed. Baseline AAB was correctly rejected by the new packaging gate.
+
+### Final security and maintenance review
+
+The same [release run, security-dependencies job](https://github.com/omerscodes/planner/actions/runs/51917673475/job/160519120187) queried OSV for all 48 locked hosted Pub packages and 49 release Maven modules: `no-known-matches` (zero known advisory matches). Source and available Git history secret scans (59 commits) passed. All 45 non-engine Maven version records were retrieved; all 45 exact selected versions were listed. The remaining four modules are pinned to Flutter's reviewed engine revision. Forty repository release tags differ from the selected version, including pre-releases and the empty ListenableFuture compatibility tag. The full version snapshot and inherited Guava license hashes are in the [human-readable inventory](ANDROID_DEPENDENCY_INVENTORY.md). AndroidX Loader and ViewPager are maintenance-mode transitives; retaining them preserves the tested Flutter/AndroidX graph. There is no universal Maven deprecated-package registry. No security-driven upgrade or removal was indicated; do not blindly upgrade selected transitive dependencies. This is a point-in-time advisory scan, not a vulnerability-free guarantee or separate binary vulnerability enumeration of Flutter's engine internals.
+
+### Regression verification
+
+- 26/26 Python audit tests passed locally (including seven new license-gate tests); baseline archive rejection, actual APK/AAB validation, Python compilation, shell syntax and YAML/XML checks passed.
+- [Main CI](https://github.com/omerscodes/planner/actions/runs/51917673467): Flutter analyzer succeeded; 119/119 Flutter tests passed (two new tests verify offline notice content and one-time registry insertion); both timezone-specific tests passed; Android API 34 emulator job passed. Android API 30, 35 and 36 compatibility jobs passed, each with 30 native instrumentation tests.
+- [Release-mode runtime matrix](https://github.com/omerscodes/planner/actions/runs/51917673475): API 35 / 16 KB and API 36 / 4 KB passed. QA upload job was intentionally skipped.
+- [Google Play materials](https://github.com/omerscodes/planner/actions/runs/51917673473): 44/44 static asset and metadata checks passed.
+- Main CI in-place old-to-new debug APK upgrade passed using distinct previously published and current artifacts; test preserves data across update. Swift-only job was still queued at final Android audit observation and is outside this Android audit.
+- [Advanced background stress](https://github.com/omerscodes/planner/actions/runs/51917673466): the Dart database fault/concurrency test passed; API 30 / 4 KB, API 35 / 16 KB and API 36 / 4 KB native stress and emulator background/reboot jobs all passed. Each completed four native stress tests with 494 concurrent toggles, 1,000-task capacity, 48 reminder records and corruption recovery; 20 journal actions over an actual emulator reboot; deep Doze/battery-saver reminder delivery and consumption **after** idle (not during deep idle); 60 real background RemoteViews clicks across three cycles, with verified SQLite integrity and expected task state.
+- [Android preview](https://github.com/omerscodes/planner/actions/runs/51917673527): ten running-app screenshots captured successfully, including home, settings, editor, completed tasks, widget, notification and lock-screen views. Capture success is not a second ownership determination or human visual/accessibility inspection of that new capture set.
+
+All Android-scoped regression jobs above succeeded. Physical Android devices and production Play Console upload/review are outstanding. The QA signer is intentionally disposable; its self-signed/short-lived certificate warnings are expected and it must not be used for Play. A previous QA installation signed with a different disposable key cannot necessarily be upgraded with this APK; export or preserve needed tasks before uninstalling any prior QA build. These constraints do not change production update or data migration policy.

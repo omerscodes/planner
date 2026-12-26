@@ -134,3 +134,65 @@ The full Gradle/plugin/JDK build-tool transitive classpath is separate from the 
 abseil-cpp, accessibility, ai, angle, async, benchmark, boolean_selector, boringssl, brotli, ceval, characters, clock, code_assets, collection, cpu_features, crypto, dart, dawn, devtools, double-conversion, equatable, etc1, etc_decoder, expat, fake_async, ffi, ffx_spd, fiat, file, flatbuffers, flutter, flutter_lints, freetype2, fuchsia_sdk, glfw, glob, glslang, gtest-parallel, harfbuzz, hooks, icu, include, inja, io, json, khronos, leak_tracker, leak_tracker_flutter_testing, leak_tracker_testing, libXNVCtrl, libcxx, libcxxabi, libjpeg-turbo, libjxl, libpng, libtess2, libwebp, lints, listen, llvm_libc, logging, lunarg-vulkantools, matcher, material_color_utilities, meta, native_toolchain_c, node_preamble, path, perfetto, platform, plugin_platform_interface, process, process_runner, pub_semver, rapidjson, re2, record_use, shaderc, skia, source_span, spirv-cross, spirv-tools, spring_animation, sqflite, sqflite_android, sqflite_common, sqflite_common_ffi, sqflite_darwin, sqflite_platform_interface, sqlite, sqlite3, stack_trace, stream_channel, string_scanner, swiftshader, synchronized, term_glyph, test_api, test_shaders, tonic, typed_data, vector_math, vm_service, volk, vulkan, vulkan-deps, vulkan-headers, vulkan-tools, vulkan-utility-libraries, vulkan-validation-layers, vulkan_memory_allocator, web, web_locale_keymap, web_test_fonts, wuffs, wycheproof_testvectors, xxhash, yaml, yapf, yapf_diff, zlib
 
 Some entries apply to test or other-platform code or SDK build resources rather than a specific shipped ABI; the full original notice collection is retained. The SDK supplies the versioned engine binary and notice manifest; its internal libraries do not all have independently versioned Maven coordinates.
+
+## Repository version evidence (2026-12-26)
+
+Final [release/security workflow](https://github.com/omerscodes/planner/actions/runs/51917673475): all 45 non-engine Maven coordinates are published in their respective repositories. Four engine/embedding coordinates are pinned to the reviewed Flutter engine. 40 repository `release` tags differ from the resolved version; these tags may point to alpha/beta/RC builds or special empty compatibility artifacts. They are not upgrade recommendations and are not a stable-only version check. There is no universal Maven deprecation flag. Core, Loader and ViewPager were reviewed against AndroidX documentation; Loader and ViewPager are maintenance-mode transitives required by the embedding graph. No known vulnerability was returned by the locked-graph OSV query.
+
+| Maven module | Resolved | Repository release tag | Published |
+|---|---|---|---|
+| androidx.activity:activity | 1.8.1 | 1.14.0-alpha03 | Yes |
+| androidx.annotation:annotation | 1.8.1 | 1.11.0 | Yes |
+| androidx.annotation:annotation-experimental | 1.4.0 | 1.6.0 | Yes |
+| androidx.annotation:annotation-jvm | 1.8.1 | 1.11.0 | Yes |
+| androidx.arch.core:core-common | 2.2.0 | 2.2.0 | Yes |
+| androidx.arch.core:core-runtime | 2.2.0 | 2.2.0 | Yes |
+| androidx.collection:collection | 1.1.0 | 1.7.0 | Yes |
+| androidx.concurrent:concurrent-futures | 1.1.0 | 1.4.0-beta01 | Yes |
+| androidx.core:core | 1.13.1 | 1.20.0 | Yes |
+| androidx.core:core-ktx | 1.13.1 | 1.20.0 | Yes |
+| androidx.customview:customview | 1.0.0 | 1.2.0 | Yes |
+| androidx.exifinterface:exifinterface | 1.4.1 | 1.5.0-beta03 | Yes |
+| androidx.fragment:fragment | 1.7.1 | 1.9.2 | Yes |
+| androidx.interpolator:interpolator | 1.0.0 | 1.0.0 | Yes |
+| androidx.lifecycle:lifecycle-common | 2.7.0 | 2.12.0-rc01 | Yes |
+| androidx.lifecycle:lifecycle-common-java8 | 2.7.0 | 2.12.0-rc01 | Yes |
+| androidx.lifecycle:lifecycle-livedata | 2.7.0 | 2.12.0-rc01 | Yes |
+| androidx.lifecycle:lifecycle-livedata-core | 2.7.0 | 2.12.0-rc01 | Yes |
+| androidx.lifecycle:lifecycle-livedata-core-ktx | 2.7.0 | 2.12.0-rc01 | Yes |
+| androidx.lifecycle:lifecycle-process | 2.7.0 | 2.12.0-rc01 | Yes |
+| androidx.lifecycle:lifecycle-runtime | 2.7.0 | 2.12.0-rc01 | Yes |
+| androidx.lifecycle:lifecycle-viewmodel | 2.7.0 | 2.12.0-rc01 | Yes |
+| androidx.lifecycle:lifecycle-viewmodel-savedstate | 2.7.0 | 2.12.0-rc01 | Yes |
+| androidx.loader:loader | 1.0.0 | 1.2.0 | Yes |
+| androidx.profileinstaller:profileinstaller | 1.3.1 | 1.4.1 | Yes |
+| androidx.savedstate:savedstate | 1.2.1 | 1.6.0-rc01 | Yes |
+| androidx.startup:startup-runtime | 1.1.1 | 1.2.0 | Yes |
+| androidx.tracing:tracing | 1.2.0 | 2.1.0-alpha02 | Yes |
+| androidx.versionedparcelable:versionedparcelable | 1.1.1 | 1.2.1 | Yes |
+| androidx.viewpager:viewpager | 1.0.0 | 1.1.0 | Yes |
+| androidx.window.extensions.core:core | 1.0.0 | 1.0.0 | Yes |
+| androidx.window:window | 1.2.0 | 1.6.0-alpha06 | Yes |
+| androidx.window:window-java | 1.2.0 | 1.6.0-alpha06 | Yes |
+| com.getkeepsafe.relinker:relinker | 1.4.5 | 1.4.5 | Yes |
+| com.google.guava:listenablefuture | 1.0 | 9999.0-empty-to-avoid-conflict-with-guava | Yes |
+| io.flutter:arm64_v8a_release | 1.0.0-9cd60c2018612c4602571f959abc20236181c996 | SDK-pinned | SDK evidence |
+| io.flutter:armeabi_v7a_release | 1.0.0-9cd60c2018612c4602571f959abc20236181c996 | SDK-pinned | SDK evidence |
+| io.flutter:flutter_embedding_release | 1.0.0-9cd60c2018612c4602571f959abc20236181c996 | SDK-pinned | SDK evidence |
+| io.flutter:x86_64_release | 1.0.0-9cd60c2018612c4602571f959abc20236181c996 | SDK-pinned | SDK evidence |
+| org.jetbrains.kotlin:kotlin-stdlib | 2.4.20 | 2.5.20-Beta1 | Yes |
+| org.jetbrains.kotlin:kotlin-stdlib-common | 2.4.20 | 2.5.20-Beta1 | Yes |
+| org.jetbrains.kotlin:kotlin-stdlib-jdk7 | 1.8.20 | 2.5.20-Beta1 | Yes |
+| org.jetbrains.kotlin:kotlin-stdlib-jdk8 | 1.8.20 | 2.5.20-Beta1 | Yes |
+| org.jetbrains.kotlinx:kotlinx-coroutines-android | 1.7.1 | 1.12.0-rc01 | Yes |
+| org.jetbrains.kotlinx:kotlinx-coroutines-bom | 1.7.1 | 1.12.0-rc01 | Yes |
+| org.jetbrains.kotlinx:kotlinx-coroutines-core | 1.7.1 | 1.12.0-rc01 | Yes |
+| org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm | 1.7.1 | 1.12.0-rc01 | Yes |
+| org.jetbrains:annotations | 23.0.0 | 26.1.0 | Yes |
+| org.jspecify:jspecify | 1.0.0 | 1.0.1 | Yes |
+
+### ListenableFuture inherited license evidence
+
+- [Exact parent POM](https://repo.maven.apache.org/maven2/com/google/guava/guava-parent/26.0-android/guava-parent-26.0-android.pom) SHA-256 `f8698ab46ca996ce889c1afc8ca4f25eb8ac6b034dc898d4583742360016cc04`; Apache License 2.0.
+- [Exact source archive](https://repo.maven.apache.org/maven2/com/google/guava/listenablefuture/1.0/listenablefuture-1.0-sources.jar) SHA-256 `3d1bd8d4a39b293612a40e547ec51d9ce34fa638d7adeae83871cdbe2923b161`; Copyright (C) 2007 The Guava Authors.
+- The repository `9999.0-empty-to-avoid-conflict-with-guava` is an empty conflict-avoidance artifact, not a normal security upgrade from 1.0.
