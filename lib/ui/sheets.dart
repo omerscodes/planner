@@ -122,6 +122,10 @@ class _TaskSheet extends StatefulWidget {
 class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
   late final TextEditingController _title;
   late final TextEditingController _tag;
+  // Explicit non-editable focus destination: route restoration otherwise
+  // returns focus to the autofocus title even after a scope unfocus.
+  final FocusNode _editorFocus = FocusNode(
+      debugLabel: 'Task editor controls', skipTraversal: true);
   late String _categoryId;
   late bool _important;
   DateTime? _due;
@@ -160,6 +164,7 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _title.dispose();
     _tag.dispose();
+    _editorFocus.dispose();
     super.dispose();
   }
 
@@ -175,7 +180,7 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
   Future<void> _pickDue() async {
     // A picker must not restore the title/tag field's keyboard on return.
     // Otherwise the keyboard can obscure the submit button on small screens.
-    FocusScope.of(context).unfocus();
+    _editorFocus.requestFocus();
     final now = DateTime.now();
     final first = DateTime(now.year - 1);
     final last = DateTime(now.year + 6);
@@ -187,12 +192,12 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
       lastDate: last,
     );
     if (!mounted) return;
-    FocusScope.of(context).unfocus();
+    _editorFocus.requestFocus();
     if (d != null) setState(() => _due = d);
   }
 
   Future<void> _pickReminder() async {
-    FocusScope.of(context).unfocus();
+    _editorFocus.requestFocus();
     final now = DateTime.now();
     final first = DateUtils.dateOnly(now);
     final last = DateTime(now.year + 6);
@@ -205,7 +210,7 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
       lastDate: last,
     );
     if (!mounted) return;
-    FocusScope.of(context).unfocus();
+    _editorFocus.requestFocus();
     if (d == null) return;
     final t = await showTimePicker(
       context: context,
@@ -214,7 +219,7 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
           (_rem != null && _rem!.isAfter(now)) ? _rem! : now.add(const Duration(hours: 1))),
     );
     if (!mounted) return;
-    FocusScope.of(context).unfocus();
+    _editorFocus.requestFocus();
     if (t == null) return;
     final at = DateTime(d.year, d.month, d.day, t.hour, t.minute);
     if (!at.isAfter(DateTime.now())) {
@@ -243,7 +248,7 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
       return;
     }
     final tag = _tag.text.trim().isEmpty ? null : _tag.text.trim();
-    FocusScope.of(context).unfocus();
+    _editorFocus.requestFocus();
     setState(() { _saving = true; _error = null; });
     try {
     if (e == null) {
@@ -286,7 +291,10 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final t = PTokens.of(context);
     final editing = widget.editing != null;
-    return SingleChildScrollView(
+    return Focus(
+      focusNode: _editorFocus,
+      includeSemantics: false,
+      child: SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
           20, 4, 20, 16 + MediaQuery.of(context).viewInsets.bottom),
       child: Column(
@@ -305,7 +313,7 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
                 maxLength: 120,
                 textInputAction: TextInputAction.done,
                 textCapitalization: TextCapitalization.sentences,
-                onSubmitted: (_) => FocusScope.of(context).unfocus(),
+                onSubmitted: (_) => _editorFocus.requestFocus(),
                 onChanged: (_) { if (_error != null) setState(() => _error = null); },
                 style: TextStyle(fontSize: 18, color: t.text),
                 decoration: InputDecoration(
@@ -432,6 +440,7 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
             ),
           ),
         ],
+      ),
       ),
     );
   }
