@@ -160,7 +160,7 @@ object LockScreenCard {
         big.setTextViewText(R.id.lpage, "${page + 1}/$count")
         big.setContentDescription(R.id.lpage, "Page ${page + 1} of $count")
         big.setContentDescription(R.id.lnext, "Next page, page ${page + 1} of $count")
-        big.setContentDescription(R.id.lmanage, "Manage tasks in Planner")
+        big.setContentDescription(R.id.lmanage, if (empty) "No tasks yet. Open Planner to add one." else "Manage tasks in Planner")
         big.setOnClickPendingIntent(R.id.lnext, broadcast(ctx, PlannerActionReceiver.ACTION_LOCK_NEXT, "next"))
         openApp(ctx)?.let {
             big.setOnClickPendingIntent(R.id.lmanage, it)

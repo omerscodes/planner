@@ -590,11 +590,13 @@ class PlannerAndroidTest {
             val widget = PlannerWidgetProvider.buildViews(ctx, state = state).apply(ctx, FrameLayout(ctx))
             assertEquals("No tasks yet. Open Planner to add one.", widget.findViewById<TextView>(R.id.hdr0).text.toString())
             assertEquals("1/1", widget.findViewById<TextView>(R.id.page_label).text.toString())
+            assertEquals("No tasks yet. Open Planner to add one.", widget.findViewById<View>(R.id.title).contentDescription.toString())
             assertEquals(View.GONE, widget.findViewById<View>(R.id.chk0).visibility)
             val card = LockScreenCard.buildExpandedViews(ctx, state).apply(ctx, FrameLayout(ctx))
             assertEquals("No tasks yet. Open Planner to add one.", card.findViewById<TextView>(R.id.ltxt0).text.toString())
             assertEquals(View.GONE, card.findViewById<View>(R.id.lchk0).visibility)
             assertEquals("1/1", card.findViewById<TextView>(R.id.lpage).text.toString())
+            assertEquals("No tasks yet. Open Planner to add one.", card.findViewById<View>(R.id.lmanage).contentDescription.toString())
         }
     }
 

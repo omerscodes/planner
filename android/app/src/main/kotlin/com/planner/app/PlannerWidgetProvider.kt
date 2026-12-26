@@ -135,7 +135,7 @@ class PlannerWidgetProvider : AppWidgetProvider() {
             v.setTextViewText(R.id.title, PlannerStorage.title(state))
             v.setTextViewText(R.id.page_label, "${page + 1}/$count")
             v.setContentDescription(R.id.page_label, "Page ${page + 1} of $count")
-            v.setContentDescription(R.id.title, "Open ${PlannerStorage.title(state)}")
+            v.setContentDescription(R.id.title, if (empty) "No tasks yet. Open Planner to add one." else "Open ${PlannerStorage.title(state)}")
             v.setContentDescription(R.id.btn_up, if (page > 0) "Previous page" else "Previous page, first page")
             v.setContentDescription(R.id.btn_down, if (page < count - 1) "Next page" else "Next page, last page")
             // Retain contrast even at the boundary; use disabled state, not faded glyphs.
