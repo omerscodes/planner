@@ -4,12 +4,14 @@ The CI emulator is a reference Android device, not a Samsung/Xiaomi/etc.
 
 Phase 3A uses durable Android snapshot commits before journal acknowledgment; task rows and checkmarks both send immutable PendingIntents; foreground polling drains pending actions even in split-screen; independent refresh attempts recover widgets, card and reset alarms; reminder reconciliation repairs native alarm records; checksummed local backup slots detect corrupted JSON. App-private backups are not Android automatic cloud backups. The app does not bypass authentication, force-stop or OEM battery policy. Due alarms remain best effort; missed recent alarms can retry for up to 24h if the state is temporarily unavailable. Native tests run only on a disposable emulator. Do not run the instrumentation fixture suite on a real phone with personal Planner data.
 
-## Install the correct build
+## Install the correct build (December 2026 update)
 
-1. In the Planner GitHub repository, open **Actions → CI → latest successful Phase 3 run → Artifacts → planner-debug-apk**. Sign in if GitHub requires it.
-2. Download and extract the ZIP on the Android phone, then open app-debug.apk. Use a trusted Files app; permit installation from that app temporarily if Android asks. Turn the permission back off afterwards. Do not disable security protections.
-3. Alternatively, install with Android SDK platform-tools on a computer via `adb install -r app-debug.apk`. If an existing app has a different signing key, installation may fail. Do not uninstall or clear data to fix this until you have preserved any important data.
-4. Launch Planner. Record the phone model, Android version, build/run ID and whether notification permission is granted. Use sample tasks, not sensitive tasks.
+**Before installing on a certified physical Android phone:** check and register the intended application ID `com.planner.app` in the owner’s Google Play Console. Google's Android developer verification can require proof of a previously observed signing key if the package was installed on a certified device before the Play app is created. The QA private key was disposable and is unavailable. If registration is blocked, pause and follow [Google’s official package registration process](https://support.google.com/googleplay/android-developer/answer/16984799). No package-ID change, identity declaration, or signing-key choice should be made without the owner. Prefer the approved Play-delivered internal test build when available.
+
+1. Once package registration and the chosen test signing path have been confirmed, use the exact verified 1.0.0+5 release QA APK cited in [the final regression report](ANDROID_FINAL_REGRESSION_CAMPAIGN.md) and [final Play review](GOOGLE_PLAY_FINAL_COMPLIANCE_REVIEW.md), or the later approved Play-delivered test build. Do not substitute a fresh debug or differently signed QA build; do not upload a QA-signed APK/AAB to Play.
+2. For authorized local QA sideloading only, download from your trusted artifact source, verify the recorded checksum, and open the APK with Files. Permit installation from that source temporarily if Android requests it, then restore the setting. Do not disable security protections.
+3. Alternatively use Android SDK platform-tools to install the verified APK with `adb install -r <verified-apk-file>`. If an existing app has a different signing key, stop. Do not uninstall or clear storage to resolve that error without preserving important data.
+4. Launch Planner. Record the phone model, OS, artifact/run ID, signing path and notification permission. Use sample tasks, not sensitive tasks.
 
 ## Phase 3B automated coverage
 

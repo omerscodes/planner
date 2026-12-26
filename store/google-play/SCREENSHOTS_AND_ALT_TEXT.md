@@ -1,6 +1,6 @@
 # Phone screenshots – suggested order and alt text
 
-All six upload images are 1080 × 1920 portrait, 8-bit RGB PNG (no alpha). The full in-app pictures are direct Android emulator captures, converted only to the required PNG color type if necessary. The widget and lock-screen marketing images contain crops of real Android launcher and secure-lock-screen captures from the same app implementation, with text outside the UI; no fake controls or reconstructed app screens. They intentionally omit unrelated Android system alerts, unrelated launcher app icons and carrier branding. Uncropped captures are retained in the linked GitHub Actions evidence.
+All six upload images are 1080 × 1920 portrait, 8-bit RGB PNG (no alpha). The four full in-app pictures are latest verified Android emulator captures from run 52006759047 (tested application source 4f9435710325e2824f5798efa96c3dda4d882f38), converted only to required RGB PNG. The widget and lock-screen composites use the earlier verified capture run and their unchanged system integration layouts. The widget and lock-screen marketing images contain crops of real Android launcher and secure-lock-screen captures from the same app implementation, with text outside the UI; no fake controls or reconstructed app screens. They intentionally omit unrelated Android system alerts, unrelated launcher app icons and carrier branding. Uncropped captures are retained in the linked GitHub Actions evidence.
 
 | Order | File | Suggested alternative text (≤140 characters) |
 |---:|---|---|
@@ -9,7 +9,7 @@ All six upload images are 1080 × 1920 portrait, 8-bit RGB PNG (no alpha). The f
 | 3 | `03-lock-screen.png` | Collapsed and expanded Planner Android lock-screen notification showing progress and task actions. |
 | 4 | `04-add-task.png` | Task editor for a title, optional tag, list, priority, due date and reminder. |
 | 5 | `05-completed-tasks.png` | Completed Tasks panel showing a completed task that can be restored or deleted. |
-| 6 | `06-settings.png` | Settings with light and dark appearance choices, six accent colours and customizable labels. |
+| 6 | `06-settings.png` | Settings with widget and lock-screen setup, notification permission status, privacy control and theme selection. |
 
 **Feature graphic alt text:** "Your tasks, at a glance" beside the Planner home widget and lock-screen card.
 

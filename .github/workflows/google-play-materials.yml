@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Test production publication preflight (synthetic fixtures only)
+        run: python3 -B -m unittest discover -s store/google-play -p "test_play_publication_preflight.py"
       - name: Validate graphic and listing formats
         run: python3 store/google-play/validate_assets.py
       - name: Prepare downloadable store materials only
@@ -26,7 +28,7 @@ jobs:
           stage="$RUNNER_TEMP/planner-google-play-materials"
           mkdir -p "$stage"/{store,docs}
           cp -R store/. "$stage/store/"
-          cp docs/android-device-test.md docs/GOOGLE_PLAY_RELEASE.md "$stage/docs/"
+          cp docs/android-device-test.md docs/GOOGLE_PLAY_RELEASE.md docs/GOOGLE_PLAY_FINAL_COMPLIANCE_REVIEW.md "$stage/docs/"
           cat > "$stage/START-HERE.txt" <<'NOTE'
           Planner Google Play Store materials — English (US).
           Start with store/google-play/README.md.

@@ -23,6 +23,7 @@ if [[ "$mode" == qa ]]; then
     -alias "$PLANNER_SIGNING_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 30 -dname 'CN=Planner QA ONLY'
   filename="Planner-QA-DO-NOT-UPLOAD"
 elif [[ "$mode" == upload ]]; then
+  python3 "$root/store/google-play/play_publication_preflight.py"
   test -f "$root/pubspec.lock" || { echo "Commit the verified dependency lockfile before signing."; exit 1; }
   : "${PLAY_UPLOAD_CERT_SHA256:?Expected upload certificate fingerprint required}"
   filename="Planner-Play-Upload"

@@ -71,7 +71,7 @@ Scope notes: the unrelated macOS/Swift shared-state job was cancelled by CI and 
 
 ## Physical Android test and publication gates (not executed)
 
-Use dummy data on a borrowed phone or a consenting tester's device, preferably Pixel and Samsung Galaxy, and ideally a Xiaomi/Redmi/POCO or another OEM with distinct background/lock-screen settings. Include a 16 KB physical device where available. Start with the QA APK (disposable signature; do not upload to Play).
+Use dummy data on a borrowed phone or a consenting tester's device, preferably Pixel and Samsung Galaxy, and ideally a Xiaomi/Redmi/POCO or another OEM with distinct background/lock-screen settings. Include a 16 KB physical device where available.  **27 Dec 2026 update:** before any certified-phone sideload, check/register the intended package and confirm the signing path as explained in the [final Play compliance review](GOOGLE_PLAY_FINAL_COMPLIANCE_REVIEW.md). Only then use the approved QA APK (disposable signature; do not upload to Play) or Play-delivered test build.
 
 1. Clean APK install/launch and first-use flow; create/edit/complete/restore tasks and lists, duplicate/long/Unicode text, permission denial/dismissal/permanent denial and later grant through Settings. Check large fonts, landscape/small displays, TalkBack and keyboard.
 2. Actually place, resize and remove home-screen widget; repeatedly check/uncheck and page while app is backgrounded, run simultaneous in-app/card/widget edits, then reopen and confirm exact task identities/state.

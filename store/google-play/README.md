@@ -26,13 +26,14 @@ Prepared for the 1.0.0 launch candidate, English (United States). All content mu
 - [Automated asset validation](ASSET_VALIDATION.md)
 - [Physical-device QA](../../docs/android-device-test.md)
 - [Release signing guidance](../../docs/GOOGLE_PLAY_RELEASE.md)
+- [Final Google Play compliance review](../../docs/GOOGLE_PLAY_FINAL_COMPLIANCE_REVIEW.md)
 
 ## Owner inputs still required
 
 1. Approved public developer name and public support email.
 2. Approved app display name, package identity, launch pricing, intended audience and distribution markets; verify ownership and trademark/asset permissions in the [IP audit](../../docs/ANDROID_DEPENDENCY_IP_AUDIT.md).
-3. Accessible, reviewed public privacy-policy URL with no draft placeholders and matching in-app legal contact.
-4. Verified Play Console account, physical-device acceptance, production signing, final declarations and applicable testing/approval.
+3. Accessible, reviewed public privacy-policy URL with no draft placeholders, confirmed handling of support messages and matching in-app legal contact. Fill the Developer name, Support email and Privacy-policy URL rows in `../LISTING.md` with approved plain values. Run `python3 store/google-play/play_publication_preflight.py` from the repository root; it intentionally blocks this unapproved draft and must pass before protected Play signing. A pass is structural only, not online accessibility, legal clearance or Google approval.
+4. Verified Play Console account, package registration **before certified-phone QA sideloading**, physical-device acceptance, production signing, accurate trader status and other final declarations, and applicable testing/approval. See the package-registration caution in the checklist.
 
 No store listing has been submitted or published. The material pack is independent of the test-signed APK or AAB; **never upload QA-signed builds to Play.** See the signing instructions.
 
