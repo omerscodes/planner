@@ -81,6 +81,24 @@ class PromotionLogic(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     p.payload(x)
 
+    def test_protected_workflow_refuses_public_repository(self):
+        workflow = (p.ROOT / ".github/workflows/android-release.yml").read_text()
+        self.assertIn("github.event.repository.private == true", workflow)
+        line = next(line.strip() for line in workflow.splitlines()
+                    if 'test "$REPOSITORY_PRIVATE" = "true"' in line)
+        blocked = subprocess.run(["bash", "-c", line], env={"REPOSITORY_PRIVATE":"false"},
+                                 capture_output=True, text=True)
+        self.assertEqual(blocked.returncode, 1)
+        self.assertIn("BLOCKED", blocked.stdout)
+        allowed = subprocess.run(["bash", "-c", line], env={"REPOSITORY_PRIVATE":"true"},
+                                 capture_output=True, text=True)
+        self.assertEqual(allowed.returncode, 0)
+        before = workflow.index("Verify live repository visibility before signing (no upload key)")
+        signing = workflow.index("Sign only the already-tested bundle payload (no build or network)")
+        after = workflow.index("Verify live repository visibility before artifact delivery")
+        delivery = workflow.index("name: planner-play-upload-bundle")
+        self.assertTrue(before < signing < after < delivery)
+
     def test_wrong_bundletool_digest_rejected(self):
         f = self.root / "fake.jar"
         f.write_bytes(b"not bundletool")
