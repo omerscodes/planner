@@ -145,6 +145,10 @@ try:
     tap('OK', exact=True)
     ui.wait_for('Select reminder time')
     tap('OK', exact=True)
+    time.sleep(1)
+    # The title must not regain input focus when the picker closes.
+    root = ui.hierarchy()
+    assert not any(n.get('class') == 'android.widget.EditText' and n.get('focused') == 'true' for n in app_nodes(root)), 'Reminder picker restored field focus'
     # The warning and submit button can be below the fold.
     control('Add task', exact=True, scroll=True)
     ui.wait_for('Notifications are blocked')

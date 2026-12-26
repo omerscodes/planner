@@ -173,6 +173,9 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
   }
 
   Future<void> _pickDue() async {
+    // A picker must not restore the title/tag field's keyboard on return.
+    // Otherwise the keyboard can obscure the submit button on small screens.
+    FocusScope.of(context).unfocus();
     final now = DateTime.now();
     final first = DateTime(now.year - 1);
     final last = DateTime(now.year + 6);
@@ -183,10 +186,13 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
       firstDate: first,
       lastDate: last,
     );
-    if (d != null && mounted) setState(() => _due = d);
+    if (!mounted) return;
+    FocusScope.of(context).unfocus();
+    if (d != null) setState(() => _due = d);
   }
 
   Future<void> _pickReminder() async {
+    FocusScope.of(context).unfocus();
     final now = DateTime.now();
     final first = DateUtils.dateOnly(now);
     final last = DateTime(now.year + 6);
@@ -198,14 +204,18 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
       firstDate: first,
       lastDate: last,
     );
-    if (d == null || !mounted) return;
+    if (!mounted) return;
+    FocusScope.of(context).unfocus();
+    if (d == null) return;
     final t = await showTimePicker(
       context: context,
       helpText: 'Select reminder time',
       initialTime: TimeOfDay.fromDateTime(
           (_rem != null && _rem!.isAfter(now)) ? _rem! : now.add(const Duration(hours: 1))),
     );
-    if (t == null || !mounted) return;
+    if (!mounted) return;
+    FocusScope.of(context).unfocus();
+    if (t == null) return;
     final at = DateTime(d.year, d.month, d.day, t.hour, t.minute);
     if (!at.isAfter(DateTime.now())) {
       setState(() => _error = 'Pick a time in the future');
@@ -233,6 +243,7 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
       return;
     }
     final tag = _tag.text.trim().isEmpty ? null : _tag.text.trim();
+    FocusScope.of(context).unfocus();
     setState(() { _saving = true; _error = null; });
     try {
     if (e == null) {

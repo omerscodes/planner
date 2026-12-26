@@ -47,6 +47,15 @@ jobs:
               fi
             done < <(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name=planner-debug-apk -f per_page=30 --jq '.artifacts[] | select(.expired == false) | [.workflow_run.head_sha, (.workflow_run.id|tostring)] | @tsv')
           fi
+          # A push may include app edits. If no identical earlier build is
+          # available, wait for the debug artifact from the exact new SHA.
+          if [ -z "$SOURCE_RUN" ]; then
+            for attempt in $(seq 1 40); do
+              SOURCE_RUN=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name=planner-debug-apk -f per_page=100 --jq '.artifacts[] | select(.expired == false) | [.workflow_run.head_sha, (.workflow_run.id|tostring)] | @tsv' | awk -v sha="$GITHUB_SHA" '$1==sha {print $2; exit}')
+              [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]] && break
+              sleep 15
+            done
+          fi
           [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
           echo "run_id=$SOURCE_RUN" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/ui-qa"

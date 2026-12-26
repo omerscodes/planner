@@ -119,6 +119,33 @@ void main() {
     expect(store.rows.single.title, 'A personal task');
   });
 
+  testWidgets('date and reminder pickers do not restore editor keyboard focus', (tester) async {
+    final store = JourneyStore();
+    await mount(tester, store, size: const Size(430, 1000),
+      sheet: (c) => showQuickAddSheet(c, store));
+    final editor = find.byType(EditableText).first;
+    await tester.enterText(find.byType(TextField).first, 'Reminder task');
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(editor).focusNode.hasFocus, isTrue);
+    await tester.tap(find.widgetWithText(InputChip, 'Due date'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(editor).focusNode.hasFocus, isFalse);
+    await tester.tap(find.byType(TextField).first);
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(editor).focusNode.hasFocus, isTrue);
+    await tester.tap(find.widgetWithText(InputChip, 'Reminder'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(editor).focusNode.hasFocus, isFalse);
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(find.textContaining('Notifications are blocked'), findsOneWidget);
+  });
+
   testWidgets('list name is required and cancel does not create a list', (tester) async {
     final store = JourneyStore();
     await mount(tester, store, sheet: (c) => showAddList(c, store));
