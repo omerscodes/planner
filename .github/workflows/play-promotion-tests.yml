@@ -1,0 +1,32 @@
+name: Play promotion safety tests
+on:
+  push:
+    paths:
+      - 'tool/play_promotion.py'
+      - 'tool/BundleSigner.java'
+      - 'tool/test_play_promotion.py'
+      - 'tool/android_release.sh'
+      - 'store/google-play/play_publication_preflight.py'
+      - 'store/google-play/test_play_publication_preflight.py'
+      - '.github/workflows/android-release.yml'
+      - '.github/workflows/play-promotion-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test fail-closed promotion and disposable non-app signature fixtures
+        run: |
+          python3 -B -m unittest discover -s tool -p 'test_*.py'
+          python3 -B -m unittest discover -s store/google-play -p 'test_play_publication_preflight.py'
+          bash -n tool/android_release.sh

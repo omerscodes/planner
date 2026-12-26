@@ -1,0 +1,19 @@
+# Signing materials and local credentials must never enter version control.
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+key.properties
+.env
+.env.*
+!.env.example
+# Build and release output; publish only via scoped workflow artifacts.
+*.apk
+*.aab
+*.apks
+.dart_tool/
+build/
+.gradle/
+__pycache__/

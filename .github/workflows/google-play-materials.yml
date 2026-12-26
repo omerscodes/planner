@@ -28,7 +28,7 @@ jobs:
           stage="$RUNNER_TEMP/planner-google-play-materials"
           mkdir -p "$stage"/{store,docs}
           cp -R store/. "$stage/store/"
-          cp docs/android-device-test.md docs/GOOGLE_PLAY_RELEASE.md docs/GOOGLE_PLAY_FINAL_COMPLIANCE_REVIEW.md "$stage/docs/"
+          cp docs/android-device-test.md docs/GOOGLE_PLAY_RELEASE.md docs/GOOGLE_PLAY_FINAL_COMPLIANCE_REVIEW.md docs/GOOGLE_PLAY_PRODUCTION_PIPELINE.md "$stage/docs/"
           cat > "$stage/START-HERE.txt" <<'NOTE'
           Planner Google Play Store materials — English (US).
           Start with store/google-play/README.md.

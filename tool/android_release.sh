@@ -24,9 +24,8 @@ if [[ "$mode" == qa ]]; then
   filename="Planner-QA-DO-NOT-UPLOAD"
 elif [[ "$mode" == upload ]]; then
   python3 "$root/store/google-play/play_publication_preflight.py"
-  test -f "$root/pubspec.lock" || { echo "Commit the verified dependency lockfile before signing."; exit 1; }
-  : "${PLAY_UPLOAD_CERT_SHA256:?Expected upload certificate fingerprint required}"
-  filename="Planner-Play-Upload"
+  echo "BLOCKED: direct upload signing disabled. Use the protected same-run Play promotion workflow." >&2
+  exit 1
 else
   echo "Unknown mode: $mode"; exit 1
 fi
@@ -35,14 +34,16 @@ fi
 test -s "$PLANNER_SIGNING_KEYSTORE"
 cert="$(keytool -exportcert -keystore "$PLANNER_SIGNING_KEYSTORE" -alias "$PLANNER_SIGNING_KEY_ALIAS" \
   -storepass:env PLANNER_SIGNING_STORE_PASSWORD | sha256sum | cut -d' ' -f1 | normalize_fingerprint)"
-if [[ "$mode" == upload ]]; then
-  expected="$(printf '%s' "$PLAY_UPLOAD_CERT_SHA256" | normalize_fingerprint)"
-  [[ "$expected" =~ ^[A-F0-9]{64}$ && "$cert" == "$expected" ]] || { echo "Upload certificate mismatch."; exit 1; }
-fi
 cd "$app"
+test -s "$root/pubspec.lock"
+cmp pubspec.lock "$root/pubspec.lock"
+cmp pubspec.yaml "$root/pubspec.yaml"
+test ! -e "$out/$filename.aab" && test ! -e "$out/$filename.apk" || { echo "Refusing stale QA output directory"; exit 1; }
 version="$(sed -n 's/^version: *\([^+]*\)+[0-9]*$/\1/p' pubspec.yaml)"
 code="$(sed -n 's/^version: *[^+]*+\([0-9]*\)$/\1/p' pubspec.yaml)"
 test -n "$version"; test -n "$code"
+[[ "$code" =~ ^[0-9]+$ && "${#code}" -le 10 ]] && (( 10#$code >= 1 && 10#$code <= 2100000000 )) || { echo "Invalid versionCode"; exit 1; }
+
 flutter --version --machine > "$out/flutter-version.json"
 # Resolve the exact graph before building; the notice manifest is tied to the
 # checked-in Pub lock and SDK revision. Unknown dependencies require review.
@@ -53,8 +54,15 @@ python3 "$root/tool/license_gate.py" "$root" pubspec.lock \
 bash "$root/tool/android_build_retry.sh" appbundle --release --no-pub --target-platform android-arm,android-arm64,android-x64
 aab="$app/build/app/outputs/bundle/release/app-release.aab"
 test -s "$aab"
+cmp pubspec.lock "$root/pubspec.lock"
+# Ensure the dependency graph did not drift during the actual build.
+(cd android && PLANNER_MAVEN_INVENTORY="$temp/maven-after-build.json" \
+    ./gradlew -I "$root/tool/security_dependencies.gradle" :app:plannerSecurityInventory)
+cmp "$out/maven-runtime.json" "$temp/maven-after-build.json"
+
 jarsigner -verify "$aab" > "$out/jarsigner.txt"
 grep -q 'jar verified' "$out/jarsigner.txt"
+java "$root/tool/BundleSigner.java" verify "$aab" "$cert" qa
 actual="$(keytool -printcert -jarfile "$aab" | awk '/SHA256:/{print $2; exit}' | normalize_fingerprint)"
 [[ "$actual" == "$cert" ]] || { echo "Unexpected bundle signer."; exit 1; }
 printf '%s\n' "$cert" > "$out/signing-cert-sha256.txt"

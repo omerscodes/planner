@@ -108,6 +108,18 @@ class PublicationPreflightTests(unittest.TestCase):
         self.assertNotIn("Expected upload certificate fingerprint", result.stderr)
         self.assertEqual(list(out.iterdir()), [])
 
+    def test_approved_direct_upload_still_blocked(self):
+        for rel in ("tool/android_release.sh", "store/google-play/play_publication_preflight.py"):
+            dst = self.root / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / rel, dst)
+        out = self.root / "approved-out"
+        result = subprocess.run(["bash", str(self.root / "tool/android_release.sh"), "upload", str(self.root), str(out)],
+                                env={"PATH": os.environ["PATH"]}, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("direct upload signing disabled", result.stderr)
+        self.assertEqual(list(out.iterdir()), [])
+
     def test_missing_file(self):
         (self.root / "store/PRIVACY_POLICY.md").unlink()
         self.assertTrue(any("Missing/unreadable" in e for e in preflight(self.root)))

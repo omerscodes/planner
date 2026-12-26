@@ -2,6 +2,8 @@
 
 **Review date:** 27 December 2026 (Israel). **Disposition:** automated technical candidate passes the inspected Android gates; publication is blocked on owner identity, package registration and signing, approved public privacy information, declarations and real-device/Play-distributed acceptance. This is not legal clearance, a Google review result, or a published release. No Console declarations or uploads were submitted.
 
+**Subsequent pipeline upgrade:** see [production release pipeline audit](GOOGLE_PLAY_PRODUCTION_PIPELINE.md). The earlier direct upload-wrapper route is now disabled; the protected workflow signs only the exact audited QA payload. The review below records the earlier compliance findings.
+
 ## Reviewed scope and exact build
 
 - GitHub branch: `feature/android-phase3-device-qa`, pre-review head [324d5039803715b7163987d0669c16feb94c9bec](https://github.com/omerscodes/planner/commit/324d5039803715b7163987d0669c16feb94c9bec); runtime-tested campaign source [4f9435710325e2824f5798efa96c3dda4d882f38](https://github.com/omerscodes/planner/commit/4f9435710325e2824f5798efa96c3dda4d882f38). This review changes release safeguards, instructions and store materials, not runtime source, database schemas, dependencies, application identity or app appearance.

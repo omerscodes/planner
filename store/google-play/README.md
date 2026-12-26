@@ -26,6 +26,7 @@ Prepared for the 1.0.0 launch candidate, English (United States). All content mu
 - [Automated asset validation](ASSET_VALIDATION.md)
 - [Physical-device QA](../../docs/android-device-test.md)
 - [Release signing guidance](../../docs/GOOGLE_PLAY_RELEASE.md)
+- [Production release pipeline and owner runbook](../../docs/GOOGLE_PLAY_PRODUCTION_PIPELINE.md)
 - [Final Google Play compliance review](../../docs/GOOGLE_PLAY_FINAL_COMPLIANCE_REVIEW.md)
 
 ## Owner inputs still required
