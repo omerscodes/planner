@@ -17,10 +17,12 @@ def adb(*args, check=True):
     return subprocess.run(["adb", *args], check=check, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE)
 
-def start_home():
+def start_home(*, retain_examples=True):
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
     root = wait_for("Important Tasks")
+    if not retain_examples:
+        return root
     if any(label(n) == "Keep examples" for n in root.iter("node")):
         tap_text(root, "Keep examples")
     return wait_for("Important Tasks", "Daily Tasks")
@@ -597,7 +599,29 @@ def open_task_editor_preview():
         if "Override size: 1080x1920" not in size:
             raise RuntimeError("Unexpected display geometry for task editor capture")
         adb("shell", "input", "tap", "959", "1616")
-    wait_for("Set due date", "Set reminder", "Add task")
+    try:
+        wait_for("Set due date", "Set reminder", "Add task")
+    except RuntimeError:
+        # The keyboard may cover the longer, labeled editor at compact height.
+        if "mInputShown=true" not in adb("shell", "dumpsys", "input_method").stdout.decode(errors="replace"):
+            raise
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for("Set due date", "Set reminder", "Add task")
+
+
+def verify_widget_added_status():
+    root = start_home()
+    tap_text(root, "Widget and lock-screen setup")
+    end = time.monotonic() + 25
+    while time.monotonic() < end:
+        root = hierarchy()
+        if any(re.search(r"Home-screen widget: [1-9]\d* widgets? added", label(n)) for n in root.iter("node")):
+            shot("widget-added-status")
+            (OUT/"widget-added-status.txt").write_text("Actual launcher placement observed by Planner's setup status.\n")
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            return
+        time.sleep(.5)
+    raise RuntimeError("Planner did not report an actual added widget")
 
 
 def app_previews():
@@ -607,6 +631,9 @@ def app_previews():
     adb("shell", "wm", "density", "420")
     adb("shell", "settings", "put", "system", "font_scale", "1.0")
     time.sleep(2)
+    root = start_home(retain_examples=False)
+    if any("Welcome to Planner" in label(n) for n in root.iter("node")):
+        shot("first-run-guide")
     screens = [
         ("home", lambda: start_home()),
         ("settings", lambda: (tap(right_icon(start_home(), top=True)), wait_for("Settings", "Widget and lock-screen setup"))),
@@ -643,4 +670,5 @@ if __name__ == "__main__":
         time.sleep(2)
         verify_setup_help()
         launcher_widget_preview(verify=True)
+        verify_widget_added_status()
         lock_preview(verify=True)
