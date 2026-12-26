@@ -95,7 +95,7 @@ def deny_permission_if_present(timeout=10):
         try:
             root = ui.hierarchy()
             for node in root.iter('node'):
-                if node.get('package') != PACKAGE and ("don't allow" in label(node).lower() or 'permission_deny_button' in node.get('resource-id', '')):
+                if node.get('package') != PACKAGE and ("don't allow" in label(node).lower().replace('’', "'") or 'permission_deny' in node.get('resource-id', '')):
                     ui.tap(node)
                     return True
         except (RuntimeError, ET.ParseError): pass
@@ -188,7 +188,7 @@ try:
     tap('Widget and lock-screen setup', exact=True)
     ui.wait_for('Home-screen widget: Not added yet', 'Lock Screen card')
     tap('Lock Screen card')
-    deny_permission_if_present(timeout=6)
+    deny_permission_if_present(timeout=20)
     ui.wait_for('On in Planner, but Android notifications are blocked.')
     ui.shot('lock-card-blocked-status')
     tap('Hide task titles outside Planner', scroll=True)
