@@ -124,7 +124,12 @@ try:
     tap('Add list', exact=True, scroll=True)
     ui.wait_for('New list', 'Save')
     tap('Save', exact=True)
-    ui.wait_for('Enter a name')
+    # Flutter's TextField error/hint is not exported in UIAutomator XML.
+    # The Flutter regression asserts 'Enter a name'; here verify the real
+    # modal remains open without a committed blank list and capture the error.
+    ui.wait_for('New list', 'Save', 'Cancel')
+    assert len(read_state()['categories']) == 3
+    ui.shot('blank-list-validation')
     field('Work')
     tap('Save', exact=True)
     state_when(lambda s: any(c['title'] == 'Work' for c in s['categories']))
