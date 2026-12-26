@@ -1,5 +1,9 @@
 name: Android expanded compatibility
 on:
+  push:
+    branches: [feature/android-phase3-device-qa]
+    paths:
+      - '.github/qa/android-regression-campaign.txt'
   workflow_dispatch:
     inputs:
       debug_run_id:
@@ -18,7 +22,7 @@ permissions:
 jobs:
   provenance:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     outputs:
       debug_run: ${{ steps.source.outputs.debug_run }}
       release_run: ${{ steps.source.outputs.release_run }}
@@ -44,12 +48,27 @@ jobs:
               run="$RELEASE_RUN"; workflow=.github/workflows/android-release.yml; job=release-build
               names=(planner-release-QA-DO-NOT-UPLOAD)
             fi
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+              # A campaign push triggers fresh CI and release builds. Resolve
+              # their run IDs by the exact commit, never by most recent run.
+              run=""
+              for attempt in $(seq 1 60); do
+                run=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/${workflow##*/}/runs" \
+                  -f head_sha="$GITHUB_SHA" -f event=push -f per_page=30 \
+                  --jq '.workflow_runs[0].id // empty')
+                [[ "$run" =~ ^[0-9]+$ ]] && break
+                sleep 10
+              done
+            fi
             [[ "$run" =~ ^[0-9]+$ ]]
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > "$RUNNER_TEMP/provenance/$kind-run.json"
             sha=$(jq -er --arg workflow "$workflow" 'select(.path == $workflow) | .head_sha' "$RUNNER_TEMP/provenance/$kind-run.json")
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+              [[ "$sha" == "$GITHUB_SHA" ]]
+            fi
             # Only the artifact-producing Android job must be complete. The
             # unrelated macOS job may remain queued; never reuse failed builds.
-            for attempt in $(seq 1 45); do
+            for attempt in $(seq 1 120); do
               state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" |
                 jq -r --arg job "$job" '[.jobs[] | select(.name == $job)][0].conclusion // "pending"')
               [[ "$state" == success ]] && break

@@ -3,6 +3,7 @@ on:
   push:
     branches: [main, feature/android-phase3-device-qa]
     paths:
+      - '.github/qa/android-regression-campaign.txt'
       - '.github/workflows/android-background-stress.yml'
       - 'qa/android/**'
       - 'qa/dart/**'

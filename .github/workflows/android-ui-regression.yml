@@ -4,6 +4,7 @@ on:
   push:
     branches: [feature/android-phase3-device-qa]
     paths:
+      - '.github/qa/android-regression-campaign.txt'
       - 'tool/android_accessibility_test.py'
       - 'tool/android_usability_test.py'
       - '.github/workflows/android-ui-regression.yml'

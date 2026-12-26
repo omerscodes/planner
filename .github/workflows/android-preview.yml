@@ -5,6 +5,7 @@ on:
     branches:
       - feature/android-phase3-device-qa
     paths:
+      - '.github/qa/android-regression-campaign.txt'
       - 'tool/android_preview.py'
       - 'lib/**'
       - 'assets/**'

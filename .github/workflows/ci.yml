@@ -199,6 +199,16 @@ jobs:
           REQUESTED_RUN: ${{ inputs.upgrade_baseline_run }}
         run: |
           run_id="$REQUESTED_RUN"
+          marker=.github/qa/android-regression-campaign.txt
+          if [ -z "$run_id" ] && [ "$GITHUB_EVENT_NAME" = push ] && [ -f "$marker" ] && [[ "$PREVIOUS_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            changed=$(gh api "repos/$GITHUB_REPOSITORY/compare/$PREVIOUS_SHA...$GITHUB_SHA")
+            if jq -e --arg path "$marker" 'any(.files[]; .filename == $path)' <<<"$changed" >/dev/null; then
+              # Campaign upgrades test the last pre-onboarding build, rather
+              # than reinstalling an identical candidate from a doc-only SHA.
+              run_id=$(sed -n 's/^upgrade_baseline_run=//p' "$marker")
+              [[ "$run_id" =~ ^[0-9]+$ ]] || exit 1
+            fi
+          fi
           if [ -z "$run_id" ]; then
             # A failed intermediate CI run might not have produced an APK.
             # Prefer the immediate previous build, then the latest earlier

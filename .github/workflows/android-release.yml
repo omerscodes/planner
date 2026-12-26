@@ -3,6 +3,7 @@ on:
   push:
     branches: [main, feature/android-phase3-device-qa]
     paths:
+      - '.github/qa/android-regression-campaign.txt'
       - 'lib/**'
       - 'assets/**'
       - 'docs/ANDROID_DEPENDENCY_INVENTORY.json'
