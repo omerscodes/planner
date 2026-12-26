@@ -84,7 +84,7 @@ def field(value, replace=False):
 
 def hide_keyboard():
     data = adb('shell', 'dumpsys', 'input_method').stdout.decode(errors='replace')
-    if 'mInputShown=true' in data or 'mIsInputViewShown=true' in data:
+    if any(flag in data for flag in ('mInputShown=true', 'mIsInputViewShown=true', 'mImeWindowVis=0x3')):
         adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
         time.sleep(.6)
 
@@ -140,12 +140,15 @@ try:
     tap('OK', exact=True)
     ui.wait_for('Select reminder time')
     tap('OK', exact=True)
+    # The warning and submit button can be below the fold.
+    control('Add task', exact=True, scroll=True)
     ui.wait_for('Notifications are blocked')
     ui.shot('reminder-blocked-message')
     tap('Add task', exact=True, scroll=True)
     denied = deny_permission_if_present()
     def own_task(s, title): return next((t for t in s['tasks'] if t['title'] == title), None)
-    state_when(lambda s: own_task(s, TASK) is not None and own_task(s, TASK)['hasReminder'])
+    saved = state_when(lambda s: own_task(s, TASK) is not None and own_task(s, TASK)['hasReminder'])
+    original_id = own_task(saved, TASK)['id']
     if not denied:
         print('Permission dialog already denied or suppressed by Android; verifying observed blocked status', flush=True)
     note('Task and reminder saved despite blocked notification permission')
@@ -158,7 +161,7 @@ try:
     tap('Save', exact=True, scroll=True)
     state = state_when(lambda s: own_task(s, EDITED) is not None and len(s['tasks']) == 1)
     original = own_task(state, EDITED)
-    assert original['hasReminder'] and any(c['id'] == original['categoryId'] and c['title'] == 'Work' for c in state['categories'])
+    assert original['id'] == original_id and original['hasReminder'] and any(c['id'] == original['categoryId'] and c['title'] == 'Work' for c in state['categories'])
     note('Editing task preserves one identity, selected list and reminder')
 
     ui.stage = 'complete-and-restore'
@@ -180,7 +183,10 @@ try:
     ui.wait_for('On in Planner, but Android notifications are blocked.')
     ui.shot('lock-card-blocked-status')
     tap('Hide task titles outside Planner', scroll=True)
-    state_when(lambda s: s.get('hideTaskTitles') is True and s.get('lockScreenEnabled') is True)
+    private_state = state_when(lambda s: s.get('hideTaskTitles') is True and s.get('lockScreenEnabled') is True)
+    # The published snapshot must redact titles, so use stable IDs below.
+    def private_task(s): return next((t for t in s['tasks'] if t['id'] == original_id), None)
+    assert private_task(private_state) is not None and private_task(private_state)['title'] != EDITED
     note('Lock-card preference and privacy enabled; blocked Android state accurately reported')
     adb('shell', 'pm', 'grant', PACKAGE, 'android.permission.POST_NOTIFICATIONS')
     adb('shell', 'am', 'force-stop', PACKAGE)
@@ -197,12 +203,12 @@ try:
 
     ui.stage = 'confirm-bulk-clear'
     tap('Mark complete: ' + EDITED, exact=True, scroll=True)
-    state_when(lambda s: own_task(s, EDITED)['isDone'])
+    state_when(lambda s: private_task(s) is not None and private_task(s)['isDone'])
     tap('Completed Tasks (1)', exact=True)
     tap('Clear non-recurring', exact=True)
     ui.wait_for('Clear completed tasks?')
     tap('Cancel', exact=True)
-    assert own_task(read_state(), EDITED)['isDone']
+    assert private_task(read_state())['isDone']
     tap('Clear non-recurring', exact=True)
     tap('Clear tasks', exact=True)
     state_when(lambda s: len(s['tasks']) == 0)

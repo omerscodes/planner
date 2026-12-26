@@ -120,9 +120,10 @@ try:
     ui.wait_for("New task")
     # With the 200% text setting, the keyboard plus the explicit editor title
     # can cover lower controls. Close only the visible keyboard, not the sheet.
-    if "mInputShown=true" in adb("shell", "dumpsys", "input_method").stdout.decode(errors="replace"):
+    ime = adb("shell", "dumpsys", "input_method").stdout.decode(errors="replace")
+    if any(flag in ime for flag in ("mInputShown=true", "mIsInputViewShown=true", "mImeWindowVis=0x3")):
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    editor = ui.wait_for("Set due date", "Set reminder", "Add task")
+    editor = ui.wait_for("New task", "Set due date", "Set reminder")
     fields = sorted(
         (n for n in app_nodes(editor) if n.get("class") == "android.widget.EditText"),
         key=lambda n: bounds(n)[1],
@@ -133,8 +134,23 @@ try:
         raise RuntimeError("Expected two visible, enabled and focusable editor fields")
     for i, field in enumerate(fields, 1):
         check_target(field, f"Large-text editor field {i}")
-    check_target(named(editor, "Add task"), "Large-text submit")
     ui.shot("font-200-percent-task-editor")
+    # At 200%, the full editor need not fit in one viewport. Scroll the
+    # actual sheet until the submit action is fully visible and measurable.
+    for _ in range(6):
+        submit = named(editor, "Add task")
+        d = density()
+        if submit is not None:
+            x1, y1, x2, y2 = bounds(submit)
+            if (y2-y1)/d + 1/d >= 48 and (x2-x1)/d + 1/d >= 48:
+                break
+        w = max(bounds(n)[2] for n in editor.iter("node"))
+        h = max(bounds(n)[3] for n in editor.iter("node"))
+        adb("shell", "input", "swipe", str(w//2), str(int(h*.79)), str(w//2), str(int(h*.38)), "420")
+        time.sleep(.5)
+        editor = ui.hierarchy()
+    check_target(named(editor, "Add task"), "Large-text submit")
+    ui.shot("font-200-percent-task-editor-submit")
     note("200 percent task editor visible; input semantics verified by Flutter tests")
     result = {"status": "passed", "checks": checks}
     (OUT / "accessibility-result.json").write_text(json.dumps(result, indent=2))

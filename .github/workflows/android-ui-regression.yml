@@ -1,0 +1,80 @@
+name: Android UI regression on existing APK
+
+on:
+  push:
+    branches: [feature/android-phase3-device-qa]
+    paths:
+      - 'tool/android_accessibility_test.py'
+      - 'tool/android_usability_test.py'
+      - '.github/workflows/android-ui-regression.yml'
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'CI run containing the exact debug APK to test'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [accessibility, usability]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Record source build
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.run_id }}
+        run: |
+          if [ -z "$SOURCE_RUN" ]; then
+            # Reuse only a build whose commit differs exclusively in test
+            # harnesses and documentation. Never substitute older app code.
+            while read -r sha run; do
+              if [ "$sha" = "$GITHUB_SHA" ]; then SOURCE_RUN="$run"; break; fi
+              diff=$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...$GITHUB_SHA") || continue
+              if jq -e '(.files | length) < 300 and .status == "ahead" and all(.files[]; .filename == "tool/android_preview.py" or .filename == "tool/android_accessibility_test.py" or .filename == "tool/android_usability_test.py" or .filename == "tool/android_emulator_test.sh" or .filename == ".github/workflows/android-ui-regression.yml" or (.filename | startswith("docs/")))' <<<"$diff" >/dev/null; then
+                SOURCE_RUN="$run"; break
+              fi
+            done < <(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name=planner-debug-apk -f per_page=30 --jq '.artifacts[] | select(.expired == false) | [.workflow_run.head_sha, (.workflow_run.id|tostring)] | @tsv')
+          fi
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          echo "run_id=$SOURCE_RUN" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/ui-qa"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq '{id, head_sha, html_url}' > "$RUNNER_TEMP/ui-qa/source.json"
+          cat "$RUNNER_TEMP/ui-qa/source.json"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: planner-debug-apk
+          run-id: ${{ steps.source.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/ui-apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run UI regression
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: adb install "$RUNNER_TEMP/ui-apk/app-debug.apk" && python3 "$GITHUB_WORKSPACE/tool/android_${{ matrix.suite }}_test.py" "$RUNNER_TEMP/ui-qa"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: planner-ui-${{ matrix.suite }}
+          path: ${{ runner.temp }}/ui-qa
+          if-no-files-found: error

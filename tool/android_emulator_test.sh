@@ -32,8 +32,9 @@ adb shell am start -W -n com.planner.app/.MainActivity | tee "$out/relaunch.txt"
 wait_for_home
 adb exec-out screencap -p > "$out/relaunch.png"
 # Exercise accessibility nodes exported by the actual Flutter Android host.
-python3 "$(dirname "$0")/android_accessibility_test.py" "$out/accessibility"
-python3 "$(dirname "$0")/android_usability_test.py" "$out/usability"
+ui_status=0
+python3 "$(dirname "$0")/android_accessibility_test.py" "$out/accessibility" || ui_status=1
+python3 "$(dirname "$0")/android_usability_test.py" "$out/usability" || ui_status=1
 # The release-shaped Flutter APK and Gradle instrumented APK may have different
 # debug certificates. Uninstall ONLY on this disposable CI emulator to allow
 # connectedDebugAndroidTest to install its own isolated fixtures.
@@ -41,3 +42,6 @@ adb shell am force-stop com.planner.app
 adb uninstall com.planner.app
 cd "$app/android"
 ./gradlew :app:connectedDebugAndroidTest --stacktrace | tee "$out/native-tests.txt"
+
+# Do not hide either UI failure, even when native integration succeeds.
+exit "$ui_status"
