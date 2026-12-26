@@ -337,10 +337,9 @@ class CategoryCard extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(store.emptyText, style: TextStyle(color: t.subtext)),
-                  TextButton.icon(
+                  TextButton(
                     onPressed: () => showQuickAddSheet(context, store, categoryId: category.id),
-                    icon: const Icon(Icons.add, size: 18),
-                    label: Text('Add task to ${category.title}'),
+                    child: Text('Add task to ${category.title}', textAlign: TextAlign.start),
                   ),
                 ]),
               )
@@ -430,7 +429,7 @@ class TaskRow extends StatelessWidget {
             children: [
               Icon(Icons.schedule, size: 15, color: t.subtext),
               const SizedBox(width: 3),
-              Text(reminderText, style: TextStyle(fontSize: 11, color: t.subtext)),
+              Flexible(child: Text(reminderText, style: TextStyle(fontSize: 11, color: t.subtext))),
             ],
           ),
         ),
@@ -443,7 +442,7 @@ class TaskRow extends StatelessWidget {
             children: [
               Icon(Icons.calendar_today_outlined, size: 14, color: dueColor),
               const SizedBox(width: 3),
-              Text(fmtDate(task.dueDate!), style: TextStyle(fontSize: 11, color: dueColor)),
+              Flexible(child: Text(fmtDate(task.dueDate!), style: TextStyle(fontSize: 11, color: dueColor))),
             ],
           ),
         ),

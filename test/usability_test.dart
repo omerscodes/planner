@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' hide Category;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:planner/lock_screen.dart';
@@ -12,12 +11,19 @@ class JourneyStore extends ScreenStore {
   String? listAdded;
   Set<String>? cleared;
   bool pinRequested = false;
+  bool? removedExamples;
   bool pinSupported = false;
   AndroidSurfaceStatus status = const AndroidSurfaceStatus({
     'Notifications': 'blocked', 'Lock card channel': 'blocked',
     'Reminder channel': 'blocked', 'Lock card posted': 'no', 'Widget instances': '0',
   });
 
+  @override
+  Future<void> finishStarterGuide({required bool removeExamples}) async {
+    removedExamples = removeExamples;
+    showStarterGuide = false;
+    notifyListeners();
+  }
   @override
   Future<AndroidSurfaceStatus> surfaceStatus() async => status;
   @override
@@ -59,8 +65,6 @@ class JourneyStore extends ScreenStore {
 }
 
 void main() {
-  setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.android);
-  tearDown(() => debugDefaultTargetPlatformOverride = null);
 
   test('Android setup status does not confuse a request with success', () {
     const unknown = AndroidSurfaceStatus({});
@@ -72,6 +76,18 @@ void main() {
     const posted = AndroidSurfaceStatus({'Notifications': 'allowed', 'Lock card posted': 'yes', 'Widget instances': '2'});
     expect(posted.widgetSummary, '2 widgets added');
     expect(posted.lockSummary(true), contains('depends on Android settings'));
+  });
+
+  testWidgets('first-run guide remains operable at 200 percent text size', (tester) async {
+    final store = JourneyStore()..showStarterGuide = true;
+    await mount(tester, store, scale: 2, size: const Size(320, 640));
+    expect(find.text('Welcome to Planner'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Keep examples'), 120);
+    await tester.tap(find.text('Keep examples'));
+    await tester.pumpAndSettle();
+    expect(store.removedExamples, isFalse);
+    expect(store.showStarterGuide, isFalse);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('empty list action preselects its list and validates task title', (tester) async {

@@ -179,6 +179,7 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
     final d = await showDatePicker(
       context: context,
       initialDate: _pickerInitial(_due, now, first, last),
+      helpText: 'Select due date',
       firstDate: first,
       lastDate: last,
     );
@@ -189,15 +190,18 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
     final now = DateTime.now();
     final first = DateUtils.dateOnly(now);
     final last = DateTime(now.year + 6);
+    final suggested = now.add(const Duration(hours: 1));
     final d = await showDatePicker(
       context: context,
-      initialDate: _pickerInitial(_rem, now, first, last),
+      helpText: 'Select reminder date',
+      initialDate: _pickerInitial(_rem != null && _rem!.isAfter(now) ? _rem : null, suggested, first, last),
       firstDate: first,
       lastDate: last,
     );
     if (d == null || !mounted) return;
     final t = await showTimePicker(
       context: context,
+      helpText: 'Select reminder time',
       initialTime: TimeOfDay.fromDateTime(
           (_rem != null && _rem!.isAfter(now)) ? _rem! : now.add(const Duration(hours: 1))),
     );
@@ -464,13 +468,13 @@ class _CompletedSheet extends StatelessWidget {
         final recurring = store.categories.where((c) => c.resetHour != null).map((c) => c.id).toSet();
         final clearable = done.where((t) => !recurring.contains(t.categoryId)).map((t) => t.id).toSet();
         return ConstrainedBox(
-          constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.7),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.7),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 12, 4),
+                padding: const EdgeInsets.fromLTRB(6, 0, 0, 4),
                 child: LayoutBuilder(builder: (context, constraints) {
                   final heading = Semantics(header: true, child: Text(store.completedLabel,
                       style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: t.text)));
@@ -485,44 +489,22 @@ class _CompletedSheet extends StatelessWidget {
                 }),
               ),
               if (done.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Text('Nothing completed yet. Completed tasks appear here.',
-                      style: TextStyle(color: t.subtext)),
-                )
+                Padding(padding: const EdgeInsets.all(24),
+                  child: Text('Nothing completed yet. Completed tasks appear here.', style: TextStyle(color: t.subtext)))
               else ...[
-                Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-                  child: Text('Tap a checked circle to restore a task.', style: TextStyle(color: t.subtext))),
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
-                    children: [
-                      for (final task in done)
-                        Row(
-                          children: [
-                            CheckCircle(
-                                done: true,
-                                title: task.title,
-                                onTap: () => store.toggleTask(task.id)),
-                            Expanded(
-                              child: Text(task.title,
-                                  maxLines: MediaQuery.textScalerOf(context).scale(16) > 20 ? null : 2,
-                                  overflow: MediaQuery.textScalerOf(context).scale(16) > 20 ? null : TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      color: t.subtext,
-                                      decoration: TextDecoration.lineThrough)),
-                            ),
-                            IconButton(
-                              tooltip: 'Delete task: ${task.title}',
-                              icon: Icon(Icons.delete_outline, color: t.subtext),
-                              onPressed: () => deleteWithUndo(context, store, task.id),
-                            ),
-                          ],
-                        ),
-                    ],
-                  ),
-                ),
+                Padding(padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
+                  child: Text('Tap a checked circle to restore a task.', style: TextStyle(color: t.subtext, fontSize: 13))),
+                for (final task in done)
+                  Row(children: [
+                    CheckCircle(done: true, title: task.title, onTap: () => store.toggleTask(task.id)),
+                    Expanded(child: Text(task.title,
+                      maxLines: MediaQuery.textScalerOf(context).scale(16) > 20 ? null : 2,
+                      overflow: MediaQuery.textScalerOf(context).scale(16) > 20 ? null : TextOverflow.ellipsis,
+                      style: TextStyle(color: t.subtext, decoration: TextDecoration.lineThrough))),
+                    IconButton(tooltip: 'Delete task: ${task.title}',
+                      icon: Icon(Icons.delete_outline, color: t.subtext),
+                      onPressed: () => deleteWithUndo(context, store, task.id)),
+                  ]),
               ],
             ],
           ),

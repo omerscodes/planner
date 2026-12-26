@@ -226,6 +226,10 @@ void main() {
   testWidgets('large text completed sheet retains restore and delete actions', (tester) async {
     final store = ScreenStore();
     await mount(tester, store, scale: 2, size: const Size(320, 640), sheet: (c) => showCompletedSheet(c, store));
+    // The enlarged heading, confirmation action and guidance may take more
+    // vertical room; the entire drawer scrolls rather than trapping rows.
+    await tester.scrollUntilVisible(find.byTooltip('Delete task: Buy groceries'), 150,
+        scrollable: find.byType(Scrollable).last);
     expect(find.byTooltip('Delete task: Buy groceries'), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp(r'^Mark incomplete: Buy groceries')), findsOneWidget);
     expect(tester.takeException(), isNull);
