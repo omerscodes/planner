@@ -82,8 +82,15 @@ void main() {
     final store = JourneyStore()..showStarterGuide = true;
     await mount(tester, store, scale: 2, size: const Size(320, 640));
     expect(find.text('Welcome to Planner'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Keep examples'), 120);
-    await tester.tap(find.text('Keep examples'));
+    final keep = find.text('Keep examples');
+    // The guide is a single tall scroll item at 200%: a built widget is not
+    // necessarily visible. Drag until its target is genuinely hit-testable.
+    for (var i = 0; i < 16 && keep.hitTestable().evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(ListView), const Offset(0, -220));
+      await tester.pumpAndSettle();
+    }
+    expect(keep.hitTestable(), findsOneWidget);
+    await tester.tap(keep.hitTestable());
     await tester.pumpAndSettle();
     expect(store.removedExamples, isFalse);
     expect(store.showStarterGuide, isFalse);
