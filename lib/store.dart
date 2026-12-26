@@ -1064,7 +1064,7 @@ class PlannerStore extends ChangeNotifier {
     await _db.setMeta('lockScreen', value ? '1' : '0');
     lockScreen = value;
     if (value) {
-      await _lock.start();
+      await _lock.start(requestPermission: false);
     } else {
       await _lock.stop();
     }

@@ -89,13 +89,19 @@ def hide_keyboard():
         time.sleep(.6)
 
 
-def deny_permission_if_present(timeout=10):
+def choose_notification_permission(allow, timeout=20):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         try:
             root = ui.hierarchy()
             for node in root.iter('node'):
-                if node.get('package') != PACKAGE and ("don't allow" in label(node).lower().replace('’', "'") or 'permission_deny' in node.get('resource-id', '')):
+                rid = node.get('resource-id', '')
+                name = label(node).lower().replace('’', "'")
+                if node.get('package') == PACKAGE:
+                    continue
+                matches = ('permission_allow_button' in rid or name == 'allow') if allow else (
+                    "don't allow" in name or 'permission_deny' in rid)
+                if matches:
                     ui.tap(node)
                     return True
         except (RuntimeError, ET.ParseError): pass
@@ -118,7 +124,8 @@ try:
     ui.shot('first-launch-guide')
     tap('Remove examples', exact=True)
     state_when(lambda s: len(s['tasks']) == 0 and len(s['categories']) == 3)
-    note('First-run guide removed only starter examples; built-in lists remain')
+    ui.wait_for('Completed Tasks (0)')
+    note('First-run guide removed only starter examples; built-in lists remain; no notification prompt on launch')
 
     ui.stage = 'create-list'
     tap('Add list', exact=True, scroll=True)
@@ -153,14 +160,16 @@ try:
     control('Add task', exact=True, scroll=True)
     ui.wait_for('Notifications are blocked')
     ui.shot('reminder-blocked-message')
+    # Permission is an explicit action. Decline the real system prompt; saving
+    # must then return to the app with no second/unrequested permission prompt.
+    tap('Allow notifications', exact=True, scroll=True)
+    assert choose_notification_permission(False), 'Explicit notification request did not show Android prompt'
     tap('Add task', exact=True, scroll=True)
-    denied = deny_permission_if_present()
+    ui.wait_for('Completed Tasks (0)')
     def own_task(s, title): return next((t for t in s['tasks'] if t['title'] == title), None)
     saved = state_when(lambda s: own_task(s, TASK) is not None and own_task(s, TASK)['hasReminder'])
     original_id = own_task(saved, TASK)['id']
-    if not denied:
-        print('Permission dialog already denied or suppressed by Android; verifying observed blocked status', flush=True)
-    note('Task and reminder saved despite blocked notification permission')
+    note('Explicit permission denied; task and reminder saved without a repeat permission prompt')
 
     ui.stage = 'edit-task'
     tap('Edit task: ' + TASK, scroll=True)
@@ -188,7 +197,7 @@ try:
     tap('Widget and lock-screen setup', exact=True)
     ui.wait_for('Home-screen widget: Not added yet', 'Lock Screen card')
     tap('Lock Screen card')
-    deny_permission_if_present(timeout=20)
+    # Toggling the card is independent from the explicit permission action.
     ui.wait_for('On in Planner, but Android notifications are blocked.')
     ui.shot('lock-card-blocked-status')
     tap('Hide task titles outside Planner', scroll=True)
@@ -197,18 +206,19 @@ try:
     def private_task(s): return next((t for t in s['tasks'] if t['id'] == original_id), None)
     assert private_task(private_state) is not None and private_task(private_state)['title'] != EDITED
     note('Lock-card preference and privacy enabled; blocked Android state accurately reported')
-    adb('shell', 'pm', 'grant', PACKAGE, 'android.permission.POST_NOTIFICATIONS')
-    adb('shell', 'am', 'force-stop', PACKAGE)
-    launch()
-    tap('Widget and lock-screen setup', exact=True)
+    # Grant via the actual Android prompt after the earlier denial, not adb.
+    tap('Allow notifications', exact=True, scroll=True, up=True)
+    assert choose_notification_permission(True), 'Explicit second request did not show Android prompt'
+    control('Lock Screen card', scroll=True, up=True)
     ui.wait_for('Card posted. Lock-screen visibility depends on Android settings.')
+    assert private_task(read_state())['title'] != EDITED
     ui.shot('lock-card-posted-status')
-    tap('Widget and lock-screen setup')
+    tap('Widget and lock-screen setup', scroll=True, up=True)
     ui.wait_for('Add home widget', 'Notification settings', 'Close')
     ui.shot('widget-manual-instructions')
     tap('Close', exact=True)
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
-    note('Posted versus blocked status updates after permission grant; manual widget guide reachable')
+    note('Explicit Android grant updates posted-card status immediately; privacy remains enabled and manual widget guide reachable')
 
     ui.stage = 'confirm-bulk-clear'
     tap('Mark complete: ' + EDITED, exact=True, scroll=True)

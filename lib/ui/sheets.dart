@@ -132,6 +132,8 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
   DateTime? _rem;
   String? _error;
   bool _saving = false;
+  bool _requestingNotifications = false;
+  int _statusRequest = 0;
   AndroidSurfaceStatus? _status;
 
   @override
@@ -150,8 +152,21 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
 
   Future<void> _refreshStatus() async {
     if (defaultTargetPlatform != TargetPlatform.android) return;
+    final request = ++_statusRequest;
     final value = await widget.store.surfaceStatus();
-    if (mounted) setState(() => _status = value);
+    if (mounted && request == _statusRequest) setState(() => _status = value);
+  }
+
+  Future<void> _allowNotifications() async {
+    if (_saving || _requestingNotifications) return;
+    _editorFocus.requestFocus();
+    setState(() => _requestingNotifications = true);
+    try {
+      await widget.store.requestNotifications();
+      if (mounted) await _refreshStatus();
+    } finally {
+      if (mounted) setState(() => _requestingNotifications = false);
+    }
   }
 
   @override
@@ -271,15 +286,9 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
         tag: tag,
       );
     }
-    if (mounted) {
-      // Request notification permission only for an explicit new reminder,
-      // not on background synchronization or unrelated edits.
-      if (defaultTargetPlatform == TargetPlatform.android && rem != null &&
-          rem != e?.reminderAt && rem.isAfter(DateTime.now())) {
-        await widget.store.requestNotifications();
-      }
-      if (mounted) Navigator.pop(context);
-    }
+    // The task is saved whether notifications are allowed or declined.
+    // Ask only when the user chooses the explicit permission action.
+    if (mounted) Navigator.pop(context);
     } catch (_) {
       if (mounted) setState(() => _error = 'Could not save task. Please try again.');
     } finally {
@@ -401,10 +410,19 @@ class _TaskSheetState extends State<_TaskSheet> with WidgetsBindingObserver {
             const SizedBox(height: 8),
             Text(_status?.notificationsBlocked == true || _status?.reminderChannelBlocked == true
                 ? 'Notifications are blocked. The reminder will be saved, but Android may not show an alert.'
-                : 'Reminders use Android notifications. Battery settings may delay delivery.',
+                : _status?.notificationStatusKnown != true
+                    ? 'Checking notification availability. You can save the task without granting permission.'
+                    : 'Reminders use Android notifications. Battery settings may delay delivery.',
                 style: TextStyle(color: t.subtext, fontSize: 13)),
-            if (_status?.notificationsBlocked == true || _status?.reminderChannelBlocked == true)
-              TextButton(onPressed: widget.store.openNotificationSettings, child: const Text('Notification settings')),
+            if (_status?.notificationsBlocked == true || _status?.reminderChannelBlocked == true ||
+                _status?.notificationStatusKnown != true)
+              Wrap(spacing: 4, children: [
+                if (_status?.notificationPermissionMissing == true)
+                  TextButton(onPressed: _requestingNotifications || _saving ? null : _allowNotifications,
+                      child: const Text('Allow notifications')),
+                TextButton(onPressed: _requestingNotifications || _saving ? null : widget.store.openNotificationSettings,
+                    child: const Text('Notification settings')),
+              ]),
           ],
           if (_error != null)
             Padding(
@@ -678,6 +696,11 @@ class _SurfaceControlsState extends State<_SurfaceControls> with WidgetsBindingO
       final store = widget.store;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _section(context, 'WIDGET & LOCK SCREEN'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Text('Optional. Tasks and the home widget work without notifications.',
+              style: TextStyle(color: PTokens.of(context).subtext, fontSize: 13)),
+        ),
         ListTile(
           leading: const Icon(Icons.widgets_outlined),
           title: const Text('Widget and lock-screen setup'),
@@ -697,9 +720,22 @@ class _SurfaceControlsState extends State<_SurfaceControls> with WidgetsBindingO
         ListTile(
           leading: const Icon(Icons.notifications_outlined),
           title: const Text('Android notification settings'),
-          subtitle: Text('${_status?.reminderSummary ?? 'Checking status…'}. Allow lock-screen notifications in Android.'),
-          onTap: store.openNotificationSettings,
+          subtitle: Text(_status?.notificationPermissionMissing == true
+              ? 'Android notifications are blocked. If no permission prompt appears, open settings here.'
+              : '${_status?.reminderSummary ?? 'Checking status…'}. Manage alerts and lock-screen visibility.'),
+          onTap: _busy ? null : store.openNotificationSettings,
         ),
+        if (_status?.notificationPermissionMissing == true)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Align(alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                icon: const Icon(Icons.notifications_outlined),
+                label: const Text('Allow notifications'),
+                onPressed: _busy ? null : () => _change(store.requestNotifications),
+              ),
+            ),
+          ),
         SwitchListTile(
           title: const Text('Hide task titles outside Planner'),
           subtitle: const Text('Hide app, list and task titles in the widget, lock-screen card and reminders. Tasks remain visible inside Planner.'),
@@ -745,18 +781,39 @@ class _WidgetSetupDialogState extends State<_WidgetSetupDialog> {
         const SizedBox(height: 12),
         Semantics(liveRegion: true, child: Text(_feedback!)),
       ],
+      const Text('Optional setup. Turn on Hide task titles outside Planner first if you want private names.'),
+      const SizedBox(height: 12),
       const Text('Home screen', style: TextStyle(fontWeight: FontWeight.w700)),
-      const Text('1. Tap Add home widget and confirm the Android prompt.\n'
-          '2. If no prompt appears, long-press an empty space on your home screen, choose Widgets, find Planner, and drag it onto the screen.\n'
-          '3. Resize the widget to show more tasks. Tap a task circle to complete or restore it.'),
+      const Text('1. Tap Add home widget and confirm the launcher prompt.\n'
+          '2. If unavailable or cancelled, touch and hold an empty area of the home screen, choose Widgets, find Planner and place it.\n'
+          '3. Resize it for more tasks. Tap a circle to complete or restore. No notification permission is needed.'),
       const SizedBox(height: 12),
       const Text('Lock screen', style: TextStyle(fontWeight: FontWeight.w700)),
       const Text('1. Close this guide and turn on Lock Screen card.\n'
-          '2. Allow Planner notifications and allow notification content on the lock screen in Android settings.\n'
-          '3. Lock your phone and expand the Planner notification to view tasks. Some phones require unlocking.\n'
-          'If the card is missing, check Android notification settings and reopen Planner after force stop.'),
+          '2. On Android 13 or later, tap Allow notifications if permission is missing. You can decline. On any version, use Notification settings to allow the Planner lock screen card channel.\n'
+          '3. In Android Settings, allow lock-screen notifications including silent notifications. Expand the Planner notification if needed. Some phones require unlocking; this is not a lock-screen widget.'),
       const SizedBox(height: 12),
-      const Text('Privacy: turn on Hide task titles outside Planner before adding public surfaces if you do not want other people to see task names.'),
+      const Text('Privacy and reminders', style: TextStyle(fontWeight: FontWeight.w700)),
+      const Text('The privacy switch hides task, list and custom app titles on the widget, card and reminders. Your tasks remain visible inside Planner. If you decline notifications, tasks and reminder dates still save, but alerts and the card may not appear.'),
+      const SizedBox(height: 12),
+      ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(bottom: 8),
+        title: const Text('Phone-specific help'),
+        children: const [
+          Text('Pixel / other Android: search Settings for lock-screen notifications. Include silent notifications; look for Full list or a similar display option if available.'),
+          SizedBox(height: 8),
+          Text('Samsung Galaxy: Settings → Notifications → Lock screen notifications. Choose cards/content only if you want them visible, and check that silent notifications are not excluded.'),
+          SizedBox(height: 8),
+          Text('Xiaomi / Redmi / POCO: search Settings for Lock screen notifications (often under Notifications & Control center or Notifications & status bar). Allow Planner there.'),
+          SizedBox(height: 8),
+          Text('Other phones (including Motorola, OnePlus, OPPO and realme): search Settings for lock-screen notifications and Planner app notifications. Menu names and lock-screen controls vary by model and OS.'),
+          SizedBox(height: 8),
+          Text('If the card or reminders stop updating, reopen Planner after a force stop and check app notification channels. Only if delays continue, review Planner’s app-specific battery/background limits (on Samsung, Sleeping apps or Deep sleeping apps). Keep your usual battery settings unless you choose otherwise. No exact delivery time is guaranteed.'),
+          SizedBox(height: 8),
+          Text('If no Android permission prompt appears, use Notification settings or Android Settings → Apps → Planner → Notifications. Do not disable your screen lock or uninstall Planner to fix setup.'),
+        ],
+      ),
     ])),
     actions: [
       TextButton(onPressed: _requesting ? null : _pin, child: const Text('Add home widget')),

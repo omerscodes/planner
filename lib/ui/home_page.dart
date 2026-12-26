@@ -168,8 +168,8 @@ class _StarterGuide extends StatelessWidget {
           borderRadius: BorderRadius.circular(20)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Welcome to Planner', style: TextStyle(fontWeight: FontWeight.w700, color: t.text)),
-        Text('These are example tasks. Tap a title to edit, or a circle to complete. '
-            'Remove untouched examples to start with your own tasks.', style: TextStyle(color: t.subtext)),
+        Text('Tap + to add a task. Tap a title to edit or a circle to complete. '
+            'Keep or remove the examples. Phone setup is optional; no account or permissions needed for tasks.', style: TextStyle(color: t.subtext)),
         Wrap(spacing: 4, children: [
           TextButton(onPressed: () => _finish(true),
               child: const Text('Remove examples')),

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:characters/characters.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:planner/db.dart';
 import 'package:planner/models.dart';
 import 'package:planner/reminders.dart';
@@ -186,6 +187,39 @@ void main() {
       expect(s.openIn('important'), hasLength(2));
       expect(s.openIn('daily'), hasLength(4));
       expect(s.openIn('tasks'), hasLength(5));
+    });
+
+    test('core task operations and lock-card preference do not request notification permission', () async {
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('com.planner.app/lockscreen');
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return call.method == 'requestNotifications' ? false : true;
+      });
+      try {
+        final s = await newStore();
+        await s.finishStarterGuide(removeExamples: true);
+        await s.setLockScreen(true);
+        await s.addTask(title: 'Offline task', categoryId: 'tasks',
+            reminderAt: clock.add(const Duration(hours: 1)));
+        final id = s.tasks.single.id;
+        await s.toggleTask(id);
+        await s.toggleTask(id);
+        expect(s.tasks.single.title, 'Offline task');
+        expect(s.tasks.single.reminderAt, isNotNull);
+        final startCalls = calls.where((c) => c.method == 'start');
+        expect(startCalls, isNotEmpty);
+        expect(startCalls.every((c) => c.arguments['requestPermission'] == false), isTrue);
+        expect(calls.where((c) => c.method == 'requestNotifications'), isEmpty);
+        await s.requestNotifications();
+        expect(calls.where((c) => c.method == 'requestNotifications'), hasLength(1));
+        expect(s.tasks.single.id, id);
+        await s.setLockScreen(false);
+        expect(s.lockScreen, isFalse);
+      } finally {
+        messenger.setMockMethodCallHandler(channel, null);
+      }
     });
 
     test('starter cleanup preserves edited, completed and personally added tasks', () async {

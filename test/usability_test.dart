@@ -13,8 +13,11 @@ class JourneyStore extends ScreenStore {
   bool pinRequested = false;
   bool? removedExamples;
   bool pinSupported = false;
+  int notificationRequests = 0;
+  int settingsOpens = 0;
+  bool grantNotifications = false;
   AndroidSurfaceStatus status = const AndroidSurfaceStatus({
-    'Notifications': 'blocked', 'Lock card channel': 'blocked',
+    'Notifications': 'blocked', 'Notification permission': 'not granted', 'Lock card channel': 'blocked',
     'Reminder channel': 'blocked', 'Lock card posted': 'no', 'Widget instances': '0',
   });
 
@@ -26,6 +29,19 @@ class JourneyStore extends ScreenStore {
   }
   @override
   Future<AndroidSurfaceStatus> surfaceStatus() async => status;
+  @override
+  Future<void> requestNotifications() async {
+    notificationRequests++;
+    if (grantNotifications) {
+      status = const AndroidSurfaceStatus({
+        'Notifications': 'allowed', 'Notification permission': 'granted',
+        'Lock card channel': 'enabled', 'Reminder channel': 'enabled',
+        'Widget instances': '0', 'Lock card posted': 'yes',
+      });
+    }
+  }
+  @override
+  Future<void> openNotificationSettings() async { settingsOpens++; }
   @override
   Future<bool> requestWidgetPin() async {
     pinRequested = true;
@@ -69,6 +85,13 @@ void main() {
   test('Android setup status does not confuse a request with success', () {
     const unknown = AndroidSurfaceStatus({});
     expect(unknown.widgetSummary, 'Widget status unavailable');
+    expect(unknown.notificationPermissionMissing, isFalse);
+    expect(unknown.reminderSummary, 'Notification status unavailable');
+    const legacyBlocked = AndroidSurfaceStatus({'Notifications': 'blocked', 'Notification permission': 'not required'});
+    expect(legacyBlocked.notificationPermissionMissing, isFalse);
+    expect(legacyBlocked.reminderSummary, 'Android notifications are blocked');
+    const runtimeBlocked = AndroidSurfaceStatus({'Notifications': 'blocked', 'Notification permission': 'not granted'});
+    expect(runtimeBlocked.notificationPermissionMissing, isTrue);
     expect(unknown.lockSummary(true), contains('Status unavailable'));
     const blocked = AndroidSurfaceStatus({'Notifications': 'blocked', 'Widget instances': '0'});
     expect(blocked.widgetSummary, 'Not added yet');
@@ -144,6 +167,17 @@ void main() {
     expect(tester.widget<EditableText>(editor).focusNode.hasFocus, isFalse);
     expect(tester.testTextInput.isVisible, isFalse);
     expect(find.textContaining('Notifications are blocked'), findsOneWidget);
+    expect(store.notificationRequests, 0);
+    await tester.tap(find.text('Allow notifications'));
+    await tester.pumpAndSettle();
+    expect(store.notificationRequests, 1);
+    expect(find.textContaining('Notifications are blocked'), findsOneWidget);
+    final submit = find.widgetWithText(FilledButton, 'Add task');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(store.rows.singleWhere((t) => t.title == 'Reminder task').reminderAt, isNotNull);
+    expect(store.notificationRequests, 1, reason: 'Saving must not ask again after denial');
   });
 
   testWidgets('list name is required and cancel does not create a list', (tester) async {
@@ -178,6 +212,34 @@ void main() {
     expect(find.text('Clear non-recurring'), findsNothing);
   });
 
+  testWidgets('optional setup and manufacturer help stay reachable at 200 percent', (tester) async {
+    final store = JourneyStore();
+    await mount(tester, store, scale: 2, size: const Size(320, 640));
+    await tester.tap(find.byTooltip('Widget and lock-screen setup'));
+    await tester.pumpAndSettle();
+    final guide = find.widgetWithText(ListTile, 'Widget and lock-screen setup');
+    await tester.ensureVisible(guide);
+    await tester.pumpAndSettle();
+    await tester.tap(guide.hitTestable());
+    await tester.pumpAndSettle();
+    final phoneHelp = find.text('Phone-specific help');
+    await tester.ensureVisible(phoneHelp);
+    await tester.pumpAndSettle();
+    expect(phoneHelp.hitTestable(), findsOneWidget);
+    await tester.tap(phoneHelp.hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Samsung Galaxy:'), findsOneWidget);
+    expect(find.textContaining('Xiaomi / Redmi / POCO:'), findsOneWidget);
+    expect(find.textContaining('Pixel / other Android:'), findsOneWidget);
+    expect(find.textContaining('Do not disable your screen lock'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Close').hitTestable());
+    await tester.pumpAndSettle();
+    expect(store.notificationRequests, 0);
+    expect(store.pinRequested, isFalse);
+    expect(store.lockScreen, isFalse);
+  });
+
   testWidgets('phone setup links show blocked state, pin fallback and privacy', (tester) async {
     final store = JourneyStore();
     await mount(tester, store, size: const Size(430, 1100));
@@ -187,6 +249,11 @@ void main() {
     await tester.tap(find.widgetWithText(SwitchListTile, 'Lock Screen card'));
     await tester.pumpAndSettle();
     expect(store.lockScreen, isTrue);
+    expect(store.notificationRequests, 0, reason: 'Enabling the preference does not request permission');
+    expect(find.text('On in Planner, but Android notifications are blocked.'), findsOneWidget);
+    await tester.tap(find.text('Allow notifications'));
+    await tester.pumpAndSettle();
+    expect(store.notificationRequests, 1);
     expect(find.text('On in Planner, but Android notifications are blocked.'), findsOneWidget);
     await tester.tap(find.widgetWithText(SwitchListTile, 'Hide task titles outside Planner'));
     await tester.pumpAndSettle();
@@ -200,7 +267,13 @@ void main() {
     expect(find.text('Close'), findsOneWidget);
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
-    store.status = const AndroidSurfaceStatus({'Notifications': 'allowed', 'Widget instances': '1', 'Lock card posted': 'yes'});
+    store.grantNotifications = true;
+    await tester.tap(find.text('Allow notifications'));
+    await tester.pumpAndSettle();
+    expect(store.notificationRequests, 2);
+    expect(find.text('Allow notifications'), findsNothing);
+    expect(find.textContaining('Card posted.'), findsOneWidget);
+    store.status = const AndroidSurfaceStatus({'Notifications': 'allowed', 'Notification permission': 'granted', 'Widget instances': '1', 'Lock card posted': 'yes'});
     await tester.tap(find.text('Refresh setup status'));
     await tester.pumpAndSettle();
     expect(find.text('Home-screen widget: 1 widget added'), findsOneWidget);

@@ -17,6 +17,11 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    // Only explicit in-app Allow notifications actions may request Android's
+    // runtime notification permission. Complete the channel call after the
+    // system dialog returns so the UI can re-read the actual permission state.
+    private var notificationRequest: MethodChannel.Result? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
@@ -69,7 +74,6 @@ class MainActivity : FlutterActivity() {
             try {
             when (call.method) {
                 "start" -> {
-                    if (call.argument<Boolean>("requestPermission") != false) requestNotificationPermission()
                     LockScreenCard.enable(applicationContext)
                     result.success(true)
                 }
@@ -90,6 +94,12 @@ class MainActivity : FlutterActivity() {
                     result.success(mapOf(
                         "Android" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
                         "Notifications" to if (NotificationManagerCompat.from(ctx).areNotificationsEnabled()) "allowed" else "blocked",
+                        "Notification permission" to when {
+                            Build.VERSION.SDK_INT < 33 -> "not required"
+                            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) ==
+                                PackageManager.PERMISSION_GRANTED -> "granted"
+                            else -> "not granted"
+                        },
                         "Lock card channel" to channel(LockScreenCard.CHANNEL_ID),
                         "Reminder channel" to channel(ReminderScheduler.CHANNEL_ID),
                         "Lock card posted" to if (manager.activeNotifications.any { it.id == LockScreenCard.NOTIF_ID && it.tag == null }) "yes" else "no",
@@ -106,12 +116,18 @@ class MainActivity : FlutterActivity() {
                     result.success(requested)
                 }
                 "requestNotifications" -> {
-                    requestNotificationPermission()
-                    result.success(true)
+                    requestNotificationPermission(result)
                 }
                 "notificationSettings" -> {
-                    startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                    // Some manufacturer builds do not provide this exact
+                    // settings activity. App details is the standard fallback.
+                    try {
+                        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                            .setData(android.net.Uri.parse("package:$packageName")))
+                    }
                     result.success(true)
                 }
                 "stop" -> {
@@ -162,14 +178,26 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED
+    private fun requestNotificationPermission(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
         ) {
+            result.success(true)
+            return
+        }
+        if (notificationRequest != null) {
+            result.success(false)
+            return
+        }
+        notificationRequest = result
+        try {
             ActivityCompat.requestPermissions(
                 this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001,
             )
+        } catch (_: Exception) {
+            notificationRequest = null
+            result.success(false)
         }
     }
 
@@ -177,8 +205,21 @@ class MainActivity : FlutterActivity() {
         requestCode: Int, permissions: Array<out String>, grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 1001) PlannerRefresh.attempt("notification permission refresh") {
-            LockScreenCard.refresh(applicationContext)
+        if (requestCode == 1001) {
+            PlannerRefresh.attempt("notification permission refresh") {
+                LockScreenCard.refresh(applicationContext)
+            }
+            val pending = notificationRequest
+            notificationRequest = null
+            pending?.success(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
         }
+    }
+
+    override fun onDestroy() {
+        // Rotation/activity destruction must not leave a pending Dart future.
+        val pending = notificationRequest
+        notificationRequest = null
+        pending?.success(false)
+        super.onDestroy()
     }
 }

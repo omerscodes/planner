@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 class LockScreenBridge {
   static const _channel = MethodChannel('com.planner.app/lockscreen');
 
-  Future<void> start({bool requestPermission = true}) =>
+  Future<void> start({bool requestPermission = false}) =>
       _call('start', {'requestPermission': requestPermission});
   Future<void> refresh() => _call('refresh');
   Future<void> stop() => _call('stop');
@@ -46,6 +46,10 @@ class AndroidSurfaceStatus {
   final Map<String, String> values;
   bool get available => values.isNotEmpty;
   bool get notificationsBlocked => values['Notifications'] == 'blocked';
+  bool get notificationPermissionMissing =>
+      values['Notification permission'] == 'not granted';
+  bool get notificationStatusKnown =>
+      notificationsBlocked || values['Notifications'] == 'allowed';
   bool get lockChannelBlocked => values['Lock card channel'] == 'blocked';
   bool get reminderChannelBlocked => values['Reminder channel'] == 'blocked';
   bool get cardPosted => values['Lock card posted'] == 'yes';
@@ -68,9 +72,10 @@ class AndroidSurfaceStatus {
   }
 
   String get reminderSummary {
-    if (!available) return 'Notification status unavailable';
+    if (!notificationStatusKnown) return 'Notification status unavailable';
     if (notificationsBlocked) return 'Android notifications are blocked';
     if (reminderChannelBlocked) return 'Android blocks the reminder channel';
+    if (values['Reminder channel'] == null) return 'App notifications allowed; reminder status unavailable';
     return 'Notifications allowed';
   }
 }
