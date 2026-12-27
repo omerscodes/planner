@@ -88,6 +88,31 @@ jobs:
           done
           echo "::error::No API 37 x86_64 phone system image available from SDK manager stable or canary channels; application not tested."
           exit 1
+      - name: Pin SDK command line tools 22.0 for correct API 37 AVD metadata
+        run: |
+          set -euo pipefail
+          root="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          sdkmanager="$(find "$root/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+          test -x "$sdkmanager"
+          "$sdkmanager" --install 'cmdline-tools;22.0'
+          test -x "$root/cmdline-tools/22.0/bin/avdmanager"
+          # The pinned emulator runner prepends cmdline-tools/latest/bin;
+          # on this disposable VM, make latest resolve to the reviewed version.
+          if [[ -e "$root/cmdline-tools/latest" || -L "$root/cmdline-tools/latest" ]]; then
+            mv "$root/cmdline-tools/latest" "$root/cmdline-tools/latest-original"
+          fi
+          ln -s "$root/cmdline-tools/22.0" "$root/cmdline-tools/latest"
+          "$root/cmdline-tools/latest/bin/sdkmanager" --version
+      - name: Prepare pre-launch AVD target check
+        run: |
+          cat > "$RUNNER_TEMP/check_avd37.sh" <<'SH'
+          set -euo pipefail
+          avd_root="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+          mkdir -p "$RUNNER_TEMP/runtime37"
+          cat "$avd_root/test.avd/config.ini" > "$RUNNER_TEMP/runtime37/avd-config.txt"
+          cat "$avd_root/test.ini" > "$RUNNER_TEMP/runtime37/avd-ini.txt"
+          grep -q '^target=android-37[.]0$' "$RUNNER_TEMP/runtime37/avd-ini.txt"
+          SH
       - name: Run the unchanged release APK on real API 37 emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
@@ -99,6 +124,8 @@ jobs:
           channel: ${{ steps.image.outputs.channel }}
           ram-size: 4096M
           disk-size: 8192M
+          emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim
+          pre-emulator-launch-script: bash "$RUNNER_TEMP/check_avd37.sh"
           disable-animations: true
           emulator-boot-timeout: 600
           script: bash "$RUNNER_TEMP/run_android17.sh"
