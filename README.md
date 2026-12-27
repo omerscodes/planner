@@ -1,27 +1,34 @@
-# Planner: setup guide
+# Planner — source and setup
 
-This folder holds the source files only (no generated Flutter scaffolding). Follow these steps in order.
+Planner is an offline-first task manager. The Android source is maintained here in a source-only Flutter layout. **Current Android candidate is for physical QA only, not Google Play publication.**
 
-## 1. Create the Flutter project and drop the files in
+- [Release candidate identity, checksum and evidence](docs/releases/1.0.0-rc1-physical-qa.md)
+- [Release organization, maintenance and incident recovery](docs/RELEASE_AND_MAINTENANCE.md)
+- [Change history](CHANGELOG.md)
+- [Physical Android testing instructions](docs/android-device-test.md)
+
+## 1. Reproduce the Android development build
+
+Use the reviewed Flutter 3.50.4 SDK, JDK 17, Android SDK/API 36, Python 3 and SQLite test support. The current checkout must have the committed lockfile. On Linux/macOS, from a clean checkout:
+
 ```bash
-flutter create --org com.planner --project-name planner --platforms ios,android planner_app
-cd planner_app
-# copy everything from this folder over the new project (overwrite when asked):
-#   lib/  test/  pubspec.yaml  analysis_options.yaml  ios/  android/
-flutter pub get
-flutter analyze
+SRC="$(pwd)"
+flutter create --org com.planner --project-name planner --platforms android /path/to/new/planner_app
+python3 "$SRC/tool/bootstrap_android.py" "$SRC" /path/to/new/planner_app
+cd /path/to/new/planner_app
+flutter pub get --enforce-lockfile
+flutter analyze --no-fatal-infos
 flutter test
+flutter build apk --debug
 ```
-`--org com.planner` gives Android `applicationId` `com.planner.planner`; change it to **`com.planner.app`** in `android/app/build.gradle(.kts)` (`applicationId` and `namespace`) so it matches the Kotlin package.
 
-## 2. Android (5 minutes)
-1. Delete the template's own `MainActivity.kt` (under `kotlin/com/planner/planner/`), and keep `kotlin/com/planner/app/MainActivity.kt`.
-2. In `android/app/build.gradle(.kts)` dependencies add: `implementation("androidx.core:core-ktx:1.13.1")`.
-3. Merge `AndroidManifest.additions.xml` into `android/app/src/main/AndroidManifest.xml`.
-4. Run on a device or emulator, long-press the Home screen → Widgets → Planner.
-5. Use the widget icon on Home (or Settings gear → Widget & lock screen) → turn on "Lock Screen card", then choose **Allow notifications** explicitly on Android 13+ if permission is missing. This is optional; tasks and the home widget work without it. The displayed status distinguishes requested, blocked and posted. See [Android setup help](docs/ANDROID_FIRST_USE_SETUP.md).
+Use a new generated project, not the directory containing tracked source. The bootstrap script sets the correct application ID and integrates native code/resources/manifest/build rules. Do not substitute an older template or arbitrary SDK version. Use GitHub Actions CI for the exact reviewed build; local debug builds are not physical QA or publishable builds.
 
-## 3. iOS (10 minutes, Xcode 15+)
+## 2. Android QA release
+
+Select the intended source in **Android release readiness** workflow (QA only); follow the [production pipeline](docs/GOOGLE_PLAY_PRODUCTION_PIPELINE.md) and verify the exact artifact receipt. A fresh rebuild creates a distinct candidate/signature and cannot inherit a previous APK's verification. Do not upload QA binaries. Before physical installation confirm package registration/signing with the owner and follow the physical testing guide. Use normal Android widget placement/settings and [first-use instructions](docs/ANDROID_FIRST_USE_SETUP.md).
+
+## 3. iOS (historical setup notes; not part of current Android qualification)
 1. Open `ios/Runner.xcworkspace`. Set the Runner **deployment target to 17.0**.
 2. Runner target → Signing & Capabilities → **App Groups** → `group.com.planner.app`. (`Runner.entitlements` is included: set it as the target's Code Signing Entitlements if Xcode didn't pick it up.)
 3. File → New → Target → **Widget Extension**, name `PlannerWidgets`, **untick** "Include Live Activity" and "Include Configuration App Intent". Delete the generated Swift files, then add `ios/PlannerWidgets/PlannerWidget.swift` and `PlannerLiveActivity.swift`. Set its deployment target to 17.0 and add the same App Group (use `PlannerWidgets.entitlements`).
@@ -66,7 +73,7 @@ flutter test
 - iPhone uses Flutter's default launch screen (only Android has the custom splash).
 - Home widgets and the lock screen share one `currentPage`.
 - Colours and icons you pick apply inside the app. Widgets and the lock-screen card keep their fixed look and show your custom title and list names.
-- Nothing here has been compiled by me; expect a few small fixes on the first build.
+- The Android CI-produced builds and test evidence are recorded in the release candidate report; real OEM phone and Play-delivered upgrade acceptance are still required. iOS is not qualified for release by this Android audit.
 
 ## Legal
 - `LICENSE`: all rights reserved by default. Edit the holder name there and in `lib/legal.dart` (one constant) before publishing.
