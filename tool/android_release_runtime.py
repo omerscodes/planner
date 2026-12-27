@@ -118,6 +118,15 @@ def wait_for_package_service(timeout=90, interval=5):
     raise RuntimeError("Emulator infrastructure: Android package service did not become stable before APK installation")
 
 
+def launcher_anr_wait(root):
+    # Only the reproduced Android-owned Pixel Launcher dialog, not any
+    # Planner or unknown-process failure. CI emulator only.
+    nodes = [n for n in root.iter("node") if n.get("package") == "android"]
+    if not any(label(n) == "Pixel Launcher isn't responding" for n in nodes):
+        return None
+    return next((n for n in nodes if label(n) == "Wait" and n.get("clickable") == "true"), None)
+
+
 class ReleaseRuntime:
     def __init__(self, out, apk, expected, expected_api=None):
         self.out = out
@@ -126,6 +135,7 @@ class ReleaseRuntime:
         self.expected_api = expected_api
         self.out.mkdir(parents=True, exist_ok=True)
         self.stage = "setup"
+        self.launcher_anr_waits = 0
         self.result = {"status": "failed", "apk": apk.name,
                        "expectedPageSize": expected, "taskCompletionPersisted": False}
 
@@ -165,6 +175,18 @@ class ReleaseRuntime:
                     raise RuntimeError("Planner reported a fatal Android startup/runtime crash")
                 if any("Planner could not start" in s for s in observed):
                     raise RuntimeError(f"Planner reported a startup error: {observed}")
+                window_wait = launcher_anr_wait(root)
+                if (window_wait is not None and self.launcher_anr_waits < 1 and
+                        adb("shell", "pidof", PACKAGE, check=False).stdout.strip()):
+                    self.launcher_anr_waits += 1
+                    self.result["pixelLauncherAnrWaits"] = self.launcher_anr_waits
+                    (self.out / "pixel-launcher-anr.xml").write_bytes(ET.tostring(root))
+                    self.shot("pixel-launcher-anr")
+                    self.tap(window_wait)
+                    print("CI-only Pixel Launcher ANR dialog observed; selected Wait once. "
+                          "Planner assertions still required.", flush=True)
+                    time.sleep(1)
+                    continue
                 if all(any(s in actual for actual in observed) for s in labels):
                     if adb("shell", "pidof", PACKAGE, check=False).stdout.strip():
                         (self.out / (self.stage + ".xml")).write_bytes(ET.tostring(root))

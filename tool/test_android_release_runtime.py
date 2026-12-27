@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-from android_release_runtime import PACKAGE, TASK, bounds, checkbox_for, find_label, notification_permission_required, parse_kernel_page_size, wait_for_package_service, ReleaseRuntime
+from android_release_runtime import PACKAGE, TASK, bounds, checkbox_for, find_label, notification_permission_required, parse_kernel_page_size, wait_for_package_service, ReleaseRuntime, launcher_anr_wait
 
 
 def fixture():
@@ -54,6 +54,18 @@ class RuntimeSelectorsTest(unittest.TestCase):
     def test_missing_task_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "Task not visible"):
             checkbox_for(fixture(), "Not in the app")
+
+
+class LauncherAnrTest(unittest.TestCase):
+    def test_only_android_launcher_wait(self):
+        root = ET.fromstring("""<hierarchy><node package="android" text="Pixel Launcher isn't responding"/>
+          <node package="android" text="Wait" clickable="true" bounds="[1,1][100,100]"/></hierarchy>""")
+        self.assertEqual(launcher_anr_wait(root).get("text"), "Wait")
+        root[0].set("text", "Planner isn't responding")
+        self.assertIsNone(launcher_anr_wait(root))
+        root[0].set("text", "Pixel Launcher isn't responding")
+        root[1].set("package", PACKAGE)
+        self.assertIsNone(launcher_anr_wait(root))
 
 
 class EmulatorPreflightTest(unittest.TestCase):
