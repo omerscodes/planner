@@ -133,7 +133,9 @@ class PlannerStore extends ChangeNotifier {
     try {
       await _init();
     } catch (e, st) {
-      initError = _describe(e, st);
+      initError = e is UnsupportedPlannerFormat || e is UnsupportedSnapshotFormat
+          ? 'This data requires a compatible Planner version. Do not clear app storage.'
+          : _describe(e, st);
       _log('[planner] startup failed: $initError');
       ready = false;
       notifyListeners();
@@ -218,10 +220,15 @@ class PlannerStore extends ChangeNotifier {
 
   Future<void> _init() async {
     await _bridge.init();
+    final existingSnapshot = await _bridge.read();
+    if (existingSnapshot != null) {
+      WidgetSyncBridge.requireSupportedFormat(existingSnapshot);
+    }
     if (await _db.getMeta('seeded') == null) {
       // A lost first-run marker must never overwrite real tasks or custom
       // list names. Seed only a completely empty database.
-      if ((await _db.categories()).isEmpty && (await _db.tasks()).isEmpty) {
+      if ((await _db.categories()).isEmpty && (await _db.tasks()).isEmpty &&
+          !await _db.hasAnyMetadata()) {
         await _seed();
       } else {
         await _db.setMeta('seeded', '1');
@@ -317,7 +324,9 @@ class PlannerStore extends ChangeNotifier {
       await _db.checkpoint();
       return true;
     } catch (e, st) {
-      operationError = 'Saved locally, but the backup could not be updated.';
+      operationError = e is UnsupportedPlannerFormat
+          ? 'Saved locally, but an incompatible backup was preserved.'
+          : 'Saved locally, but the backup could not be updated.';
       _report('backup', e, st);
       notifyListeners();
       return false;
@@ -395,7 +404,9 @@ class PlannerStore extends ChangeNotifier {
   Future<void> _reconcile() async {
     final raw = await _bridge.read();
     final last = await _db.getMeta('lastWrittenJson');
-    if (raw == null || raw == last) return;
+    if (raw == null) return;
+    WidgetSyncBridge.requireSupportedFormat(raw);
+    if (raw == last) return;
     final snap = WidgetSyncBridge.parse(raw);
     if (snap == null) {
       // Unreadable, e.g. cut short by a native write that was killed. SQLite is

@@ -31,6 +31,11 @@ class Snapshot {
   final List<Task> tasks;
 }
 
+/// A readable newer payload is not corrupt and must never be overwritten.
+class UnsupportedSnapshotFormat implements Exception {
+  const UnsupportedSnapshotFormat();
+}
+
 /// Reads/writes the canonical snapshot in the shared store:
 ///  - iOS: UserDefaults(suiteName: group.com.planner.app)
 ///  - Android: SharedPreferences ("HomeWidgetPreferences" legacy file name retained for upgrades)
@@ -161,9 +166,34 @@ class WidgetSyncBridge {
         'hideTaskTitles': hideTaskTitles,
       });
 
+  static void _validateVersions(Map<String, dynamic> m) {
+    if (m.containsKey('schemaVersion') &&
+        (m['schemaVersion'] is! int || m['schemaVersion'] != schemaVersion)) {
+      throw const UnsupportedSnapshotFormat();
+    }
+    if (m.containsKey('nativeJournalVersion') &&
+        (m['nativeJournalVersion'] is! int ||
+            ![0, 1].contains(m['nativeJournalVersion']))) {
+      throw const UnsupportedSnapshotFormat();
+    }
+  }
+
+  /// Malformed JSON can be rebuilt from SQLite; an explicit unknown version
+  /// must instead be preserved so a compatible application can read it.
+  static void requireSupportedFormat(String raw) {
+    Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException {
+      return;
+    }
+    if (decoded is Map<String, dynamic>) _validateVersions(decoded);
+  }
+
   static Snapshot? parse(String raw) {
     try {
       final m = jsonDecode(raw) as Map<String, dynamic>;
+      _validateVersions(m);
       final categories = [
         for (final c in m['categories'] as List)
           Category.fromJson(c as Map<String, dynamic>)

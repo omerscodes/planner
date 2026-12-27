@@ -256,6 +256,12 @@ object ReminderScheduler {
                     else if (!saved.optBoolean("armed", false)) {
                         arm(ctx, id, saved, maxOf(now, saved.optLong("triggerAt", at)))
                     } else persist(ctx, id, saved)
+                } else if (!saved.has("token") && now - at <= MAX_LATE_MS) {
+                    // Pre-token builds persisted pending alarms as {at,title}.
+                    // Only a matching outstanding record and canonical task
+                    // permit migration; absence still means already consumed.
+                    saved.put("token", UUID.randomUUID().toString()).put("title", title)
+                    arm(ctx, id, saved, now + RETRY_MS)
                 } else cancel(ctx, id)
             } else if (prefs(ctx).contains(id)) cancel(ctx, id)
         }

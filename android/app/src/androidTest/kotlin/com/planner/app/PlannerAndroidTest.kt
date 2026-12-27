@@ -81,6 +81,64 @@ class PlannerAndroidTest {
         assertTrue("Expected Android state did not arrive", check())
     }
 
+    @Test fun futureSnapshotCannotBeReplacedOrEditedByOlderWriter() {
+        val supported = fixture().put("schemaVersion", 1).put("nativeJournalVersion", 1)
+        for (marker in listOf("schemaVersion", "nativeJournalVersion")) {
+            val future = JSONObject(supported.toString()).put(marker, 99).toString()
+            assertTrue(snapshot.edit().putString(key, future).commit())
+            assertNull(PlannerStorage.load(ctx))
+            assertNull(PlannerStorage.toggle(ctx, "t0"))
+            assertTrue(runCatching { PlannerStorage.publish(ctx, supported.toString()) }.isFailure)
+            assertEquals(future, PlannerStorage.readSnapshot(ctx))
+        }
+    }
+
+    @Test fun futureJournalMarkerOrActionPreservesPendingRecords() {
+        PlannerStorage.toggle(ctx, "t0")
+        val legacy = journal.getString("actions", null)!!
+        val backup = journal.getString("actionsBackup", null)!!
+        val publication = fixture().put("nativeJournalVersion", 1).toString()
+        assertTrue(journal.edit().putInt("formatVersion", 2).commit())
+        assertTrue(runCatching { PlannerStorage.readJournal(ctx) }.isFailure)
+        assertTrue(runCatching { PlannerStorage.publish(ctx, publication) }.isFailure)
+        assertNull(PlannerStorage.toggle(ctx, "t1"))
+        assertEquals(legacy, journal.getString("actions", null))
+        assertEquals(backup, journal.getString("actionsBackup", null))
+        val unknown = JSONArray(legacy).apply { getJSONObject(0).put("kind", "future") }.toString()
+        assertTrue(journal.edit().remove("formatVersion").putString("actions", unknown).commit())
+        assertTrue(runCatching { PlannerStorage.readJournal(ctx) }.isFailure)
+        assertEquals(unknown, journal.getString("actions", null))
+        assertEquals(backup, journal.getString("actionsBackup", null))
+        assertTrue(journal.edit().putString("actions", legacy).commit())
+        assertTrue(task(PlannerStorage.load(ctx)).getBoolean("isDone"))
+    }
+
+    @Test fun legacyPendingReminderMigratesWithoutRecreatingConsumedReminder() {
+        val now = System.currentTimeMillis()
+        val recent = now - 60_000
+        val future = now + 60 * 60_000
+        val legacy = JSONObject().put("at", recent).put("title", "Old title")
+        val legacyFuture = JSONObject().put("at", future).put("title", "Old title")
+        assertTrue(reminders.edit().putString("t0", legacy.toString())
+            .putString("t1", legacyFuture.toString()).commit())
+        ReminderScheduler.rescheduleAll(ctx)
+        assertTrue(token("t1").isNotEmpty())
+        val expected = listOf(
+            mapOf("id" to "t0", "at" to recent, "title" to "Task reminder"),
+            mapOf("id" to "t1", "at" to future, "title" to "Old title"),
+            mapOf("id" to "t2", "at" to recent, "title" to "Already consumed")
+        )
+        ReminderScheduler.reconcile(ctx, expected)
+        val migrated = JSONObject(reminders.getString("t0", null)!!)
+        assertEquals(recent, migrated.getLong("at"))
+        assertEquals("Task reminder", migrated.getString("title"))
+        assertTrue(migrated.getBoolean("armed"))
+        assertTrue(migrated.getString("token").isNotEmpty())
+        ReminderScheduler.fire(ctx, "t0", "")
+        assertEquals(migrated.toString(), reminders.getString("t0", null))
+        assertFalse(reminders.contains("t2"))
+    }
+
     @Test fun widgetActionSurvivesSnapshotPublicationAndAcknowledgment() {
         val raw = snapshot.getString(key, null)
         // Exercise the actual immutable widget PendingIntent, not an artificial

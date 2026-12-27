@@ -24,6 +24,8 @@ data class WidgetRow(
 
 /** Reads/writes planner_state_json in the original private preferences file (upgrade-compatible). */
 object PlannerStorage {
+    private class UnsupportedStateVersion : IllegalStateException("Incompatible Planner state")
+    private const val JOURNAL_FORMAT = "formatVersion"
     private const val PREFS = "HomeWidgetPreferences"
     private const val KEY = "planner_state_json"
     // Written before SQLite's user preference changes. A process death or
@@ -45,7 +47,15 @@ object PlannerStorage {
         value is String && Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}").matches(value) &&
             try { java.time.LocalDate.parse(value); true } catch (_: Exception) { false }
 
+    private fun requireJournalVersion(ctx: Context) {
+        val all = journalPrefs(ctx).all
+        if (all.containsKey(JOURNAL_FORMAT) && all[JOURNAL_FORMAT] != 1) {
+            throw UnsupportedStateVersion()
+        }
+    }
+
     private fun journal(ctx: Context): JSONArray {
+        requireJournalVersion(ctx)
         val prefs = journalPrefs(ctx)
         val records = prefs.all
         val primary = records[JOURNAL_KEY] as? String
@@ -66,11 +76,13 @@ object PlannerStorage {
                         "reset" -> require(validId(entry.opt("categoryId")) &&
                             (entry.opt("hour") as? Int)?.let { it in 0..23 } == true &&
                             validDay(entry.opt("day")))
-                        else -> error("Unknown native operation")
+                        else -> if (entry.opt("kind") is String) throw UnsupportedStateVersion()
+                            else error("Invalid native operation")
                     }
                 }
             }
-        } catch (_: Exception) { null }
+        } catch (e: UnsupportedStateVersion) { throw e }
+        catch (_: Exception) { null }
         parse(primary)?.let { return it }
         val recovered = parse(backup) ?: error("Native journal unreadable")
         // Preserve the primary record for diagnostics/recovery before repair.
@@ -83,8 +95,9 @@ object PlannerStorage {
     }
 
     private fun saveJournal(ctx: Context, actions: JSONArray) {
+        requireJournalVersion(ctx)
         val raw = actions.toString()
-        check(journalPrefs(ctx).edit().putString(JOURNAL_KEY, raw)
+        check(journalPrefs(ctx).edit().putInt(JOURNAL_FORMAT, 1).putString(JOURNAL_KEY, raw)
             .putString(JOURNAL_BACKUP, raw).commit()) {
             "Could not persist Planner actions"
         }
@@ -99,7 +112,22 @@ object PlannerStorage {
             null
         }
 
+    private fun requireSnapshotVersion(state: JSONObject) {
+        if (state.has("schemaVersion") && state.opt("schemaVersion") != 1) {
+            throw UnsupportedStateVersion()
+        }
+        if (state.has("nativeJournalVersion")) {
+            val version = state.opt("nativeJournalVersion")
+            if (version != 0 && version != 1) throw UnsupportedStateVersion()
+        }
+    }
+
+    @Synchronized
+    fun readSnapshotForBoot(ctx: Context): JSONObject? =
+        readSnapshot(ctx)?.let { JSONObject(it).also(::validateSnapshot) }
+
     private fun validateSnapshot(state: JSONObject) {
+        requireSnapshotVersion(state)
         val categoryIds = HashSet<String>()
         for (key in listOf("categories", "tasks")) {
             val rows = state.getJSONArray(key)
@@ -142,6 +170,13 @@ object PlannerStorage {
         val state = JSONObject(raw)
         validateSnapshot(state)
         require(state.optInt("nativeJournalVersion") == 1)
+        // Preserve valid but incompatible state rather than replacing it with
+        // an older writer. A malformed known snapshot can still be rebuilt.
+        val prior = readSnapshot(ctx)?.let {
+            try { JSONObject(it) } catch (_: org.json.JSONException) { null }
+        }
+        if (prior != null) requireSnapshotVersion(prior)
+        requireJournalVersion(ctx)
         check(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY, raw).remove(PRIVACY_GUARD).commit()) { "Could not persist Planner snapshot" }
     }

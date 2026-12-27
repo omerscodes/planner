@@ -12,8 +12,7 @@ class PlannerBootReceiver : BroadcastReceiver() {
             // Restore alarms independently of a potentially malformed widget snapshot.
             PlannerRefresh.attempt("reminder restore") { ReminderScheduler.rescheduleAll(context) }
             PlannerRefresh.attempt("lock setting restore") {
-                PlannerStorage.readSnapshot(context)?.let {
-                    val state = org.json.JSONObject(it)
+                PlannerStorage.readSnapshotForBoot(context)?.let { state ->
                     if (state.has("lockScreenEnabled")) {
                         LockScreenCard.syncEnabled(context, state.getBoolean("lockScreenEnabled"))
                     }
