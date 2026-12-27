@@ -1,0 +1,2754 @@
+{
+  "date": "2026-12-26",
+  "baseline": "741ba3ea7dc2311fb274942a872d9be97313d5b4",
+  "evidenceRun": 51856200614,
+  "licenseEvidenceSha256": "853430db6eb479f72cd1611bb7c06d42112523857bcee4e25012e79788531539",
+  "pubLockSha256": "f081df3a5ed34db547331955fe48cfb69bc2eaa2148734713fa2c7ecb9da0ef3",
+  "supplementSha256": "0915fa8573019adcac006cd6d217e3544ce822ce2351c00d32583b824f90162e",
+  "flutterSdk": {
+    "frameworkVersion": "3.50.4",
+    "frameworkRevision": "fd84ba6db81a704a5cc59ea539c3ecc244c930b3",
+    "engineRevision": "9cd60c2018612c4602571f959abc20236181c996",
+    "dartSdkVersion": "3.14.4"
+  },
+  "buildTools": {
+    "androidGradlePlugin": "9.3.1",
+    "kotlinGradlePlugin": "2.4.20",
+    "gradle": "9.5.0",
+    "jdk": "17",
+    "bundletool": "1.18.3"
+  },
+  "requiredFlutterNoticeNames": [
+    "abseil-cpp",
+    "accessibility",
+    "ai",
+    "angle",
+    "async",
+    "benchmark",
+    "boolean_selector",
+    "boringssl",
+    "brotli",
+    "ceval",
+    "characters",
+    "clock",
+    "code_assets",
+    "collection",
+    "cpu_features",
+    "crypto",
+    "dart",
+    "dawn",
+    "devtools",
+    "double-conversion",
+    "equatable",
+    "etc1",
+    "etc_decoder",
+    "expat",
+    "fake_async",
+    "ffi",
+    "ffx_spd",
+    "fiat",
+    "file",
+    "flatbuffers",
+    "flutter",
+    "flutter_lints",
+    "freetype2",
+    "fuchsia_sdk",
+    "glfw",
+    "glob",
+    "glslang",
+    "gtest-parallel",
+    "harfbuzz",
+    "hooks",
+    "icu",
+    "include",
+    "inja",
+    "io",
+    "json",
+    "khronos",
+    "leak_tracker",
+    "leak_tracker_flutter_testing",
+    "leak_tracker_testing",
+    "libXNVCtrl",
+    "libcxx",
+    "libcxxabi",
+    "libjpeg-turbo",
+    "libjxl",
+    "libpng",
+    "libtess2",
+    "libwebp",
+    "lints",
+    "listen",
+    "llvm_libc",
+    "logging",
+    "lunarg-vulkantools",
+    "matcher",
+    "material_color_utilities",
+    "meta",
+    "native_toolchain_c",
+    "node_preamble",
+    "path",
+    "perfetto",
+    "platform",
+    "plugin_platform_interface",
+    "process",
+    "process_runner",
+    "pub_semver",
+    "rapidjson",
+    "re2",
+    "record_use",
+    "shaderc",
+    "skia",
+    "source_span",
+    "spirv-cross",
+    "spirv-tools",
+    "spring_animation",
+    "sqflite",
+    "sqflite_android",
+    "sqflite_common",
+    "sqflite_common_ffi",
+    "sqflite_darwin",
+    "sqflite_platform_interface",
+    "sqlite",
+    "sqlite3",
+    "stack_trace",
+    "stream_channel",
+    "string_scanner",
+    "swiftshader",
+    "synchronized",
+    "term_glyph",
+    "test_api",
+    "test_shaders",
+    "tonic",
+    "typed_data",
+    "vector_math",
+    "vm_service",
+    "volk",
+    "vulkan",
+    "vulkan-deps",
+    "vulkan-headers",
+    "vulkan-tools",
+    "vulkan-utility-libraries",
+    "vulkan-validation-layers",
+    "vulkan_memory_allocator",
+    "web",
+    "web_locale_keymap",
+    "web_test_fonts",
+    "wuffs",
+    "wycheproof_testvectors",
+    "xxhash",
+    "yaml",
+    "yapf",
+    "yapf_diff",
+    "zlib"
+  ],
+  "priorAutomaticNoticeSections": 1683,
+  "pub": [
+    {
+      "name": "async",
+      "version": "2.13.1",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "ff15faa32a2e638107b7789592b14426162a75ba620044ee2340a20ec6ce5e73"
+        }
+      ],
+      "automaticNoticeGroup": "async",
+      "latestReported": "2.13.1",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "boolean_selector",
+      "version": "2.1.2",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "b71519245009a3b8f126196a5408ec031e216e8e0d985085958c6543f82a8a2a"
+        }
+      ],
+      "automaticNoticeGroup": "boolean_selector",
+      "latestReported": "2.1.2",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "characters",
+      "version": "1.4.1",
+      "source": "hosted",
+      "scope": "runtime-graph",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "0371d1da6a57fb791db29d29b95333429205f51f3cb2eb3a0c12d91838a38744"
+        }
+      ],
+      "automaticNoticeGroup": "characters",
+      "latestReported": "1.4.1",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "clock",
+      "version": "1.1.3",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "Apache-2.0",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
+        }
+      ],
+      "automaticNoticeGroup": "clock",
+      "latestReported": "1.1.3",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "code_assets",
+      "version": "2.2.0",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "21ae23b0b9ff67a2dc75ab085d1e8db8ac548c5faf370af17f28dd2ef3b52b7b"
+        }
+      ],
+      "automaticNoticeGroup": "code_assets",
+      "latestReported": "2.2.0",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "collection",
+      "version": "1.19.1",
+      "source": "hosted",
+      "scope": "runtime-graph",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "ff15faa32a2e638107b7789592b14426162a75ba620044ee2340a20ec6ce5e73"
+        }
+      ],
+      "automaticNoticeGroup": "collection",
+      "latestReported": "1.19.1",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "crypto",
+      "version": "3.0.8",
+      "source": "hosted",
+      "scope": "runtime-graph",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "ad6a71997da90924b2cfb1fb47ec46537f70faf469efe016168794ae45ed6888"
+        }
+      ],
+      "automaticNoticeGroup": "crypto",
+      "latestReported": "3.0.8",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "fake_async",
+      "version": "1.3.3",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "Apache-2.0",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
+        }
+      ],
+      "automaticNoticeGroup": "fake_async",
+      "latestReported": "1.3.3",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "ffi",
+      "version": "2.2.0",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "0371d1da6a57fb791db29d29b95333429205f51f3cb2eb3a0c12d91838a38744"
+        }
+      ],
+      "automaticNoticeGroup": "ffi",
+      "latestReported": "2.2.0",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "file",
+      "version": "7.0.1",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "f6df86b1412172537273e8e80ee2fb8a66aa7307ce0b39ea5ddab47ca41b8c49"
+        }
+      ],
+      "automaticNoticeGroup": "file",
+      "latestReported": "7.0.1",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "flutter",
+      "version": "0.0.0",
+      "source": "sdk",
+      "scope": "runtime-graph",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "a598db94b6290ffbe10b5ecf911057b6a943351c727fdda9e5f2891d68700a20"
+        }
+      ],
+      "automaticNoticeGroup": "flutter",
+      "latestReported": "0.0.0",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "flutter_lints",
+      "version": "4.0.0",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "89519eca6f7b9529b35bdddd623a58c3af06a88c458dbd6531ddb4675acf75a9"
+        }
+      ],
+      "automaticNoticeGroup": "flutter_lints",
+      "latestReported": "6.0.0",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "flutter_test",
+      "version": "0.0.0",
+      "source": "sdk",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause (Flutter SDK; same SDK license)",
+      "documents": [],
+      "automaticNoticeGroup": "flutter",
+      "latestReported": "0.0.0",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "glob",
+      "version": "2.2.0",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16"
+        }
+      ],
+      "automaticNoticeGroup": "glob",
+      "latestReported": "2.2.0",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "hooks",
+      "version": "2.2.0",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "21ae23b0b9ff67a2dc75ab085d1e8db8ac548c5faf370af17f28dd2ef3b52b7b"
+        }
+      ],
+      "automaticNoticeGroup": "hooks",
+      "latestReported": "2.2.0",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "leak_tracker",
+      "version": "11.0.2",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "08a004aa8956c3cf3b24f7f69c966247233953e18e6afaa61191ea47b7eb70f6"
+        }
+      ],
+      "automaticNoticeGroup": "leak_tracker",
+      "latestReported": "11.0.2",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "leak_tracker_flutter_testing",
+      "version": "3.0.10",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "08a004aa8956c3cf3b24f7f69c966247233953e18e6afaa61191ea47b7eb70f6"
+        }
+      ],
+      "automaticNoticeGroup": "leak_tracker_flutter_testing",
+      "latestReported": "3.0.10",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "leak_tracker_testing",
+      "version": "3.0.2",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "08a004aa8956c3cf3b24f7f69c966247233953e18e6afaa61191ea47b7eb70f6"
+        }
+      ],
+      "automaticNoticeGroup": "leak_tracker_testing",
+      "latestReported": "3.0.2",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "lints",
+      "version": "4.0.0",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "421fe78c3b5df297f8b4ab2c74f2450a274ee6d245a113091f6b9f90570af193"
+        }
+      ],
+      "automaticNoticeGroup": "lints",
+      "latestReported": "6.1.0",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "listen",
+      "version": "1.0.1",
+      "source": "hosted",
+      "scope": "runtime-graph",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "420f7739f169097f0aad1242045169cd643c8f1d94e62866fad265ae4c369b7d"
+        }
+      ],
+      "automaticNoticeGroup": "listen",
+      "latestReported": "1.0.1",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "logging",
+      "version": "1.3.0",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "dfb09c74e29386cd3e2719f32d4995d59526179753931d31840757c77fbf2791"
+        }
+      ],
+      "automaticNoticeGroup": "logging",
+      "latestReported": "1.3.0",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "matcher",
+      "version": "0.12.20",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16"
+        }
+      ],
+      "automaticNoticeGroup": "matcher",
+      "latestReported": "0.12.20",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "material_color_utilities",
+      "version": "0.13.0",
+      "source": "hosted",
+      "scope": "runtime-graph",
+      "license": "Apache-2.0",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "d103f246ef4c18dab8af0c1dcf6a8af884e5cff554da7261a48ac43c17d98f2e"
+        }
+      ],
+      "automaticNoticeGroup": "material_color_utilities",
+      "latestReported": "0.13.1",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "meta",
+      "version": "1.19.0",
+      "source": "hosted",
+      "scope": "runtime-graph",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "b71519245009a3b8f126196a5408ec031e216e8e0d985085958c6543f82a8a2a"
+        }
+      ],
+      "automaticNoticeGroup": "meta",
+      "latestReported": "1.19.0",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "native_toolchain_c",
+      "version": "0.19.7",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "aa81abb1ac43e40d2f5a606385edd37e974a5858d4109f7f439dd43d964487a7"
+        }
+      ],
+      "automaticNoticeGroup": "native_toolchain_c",
+      "latestReported": "0.19.7",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "path",
+      "version": "1.9.1",
+      "source": "hosted",
+      "scope": "runtime-graph",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16"
+        }
+      ],
+      "automaticNoticeGroup": "path",
+      "latestReported": "1.9.1",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "platform",
+      "version": "3.2.0",
+      "source": "hosted",
+      "scope": "runtime-graph",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "143839f62c9b7f88143ea9f688361c27050888acde7696b34e04414bd254fafc"
+        }
+      ],
+      "automaticNoticeGroup": "platform",
+      "latestReported": "3.2.0",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "plugin_platform_interface",
+      "version": "2.1.8",
+      "source": "hosted",
+      "scope": "runtime-graph",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "89519eca6f7b9529b35bdddd623a58c3af06a88c458dbd6531ddb4675acf75a9"
+        }
+      ],
+      "automaticNoticeGroup": "plugin_platform_interface",
+      "latestReported": "2.1.8",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "process",
+      "version": "5.0.6",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "5f018bbc25a55406d7a4e1d3229135439e315210b0050ca56dbb367a4934e85d"
+        }
+      ],
+      "automaticNoticeGroup": "process",
+      "latestReported": "5.0.6",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "pub_semver",
+      "version": "2.2.1",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16"
+        }
+      ],
+      "automaticNoticeGroup": "pub_semver",
+      "latestReported": "2.2.1",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "record_use",
+      "version": "1.1.1",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "1cda25a8de6880c5338de0b4a06ee89e8537c213eb1379c16a4c035bfd198b5c"
+        }
+      ],
+      "automaticNoticeGroup": "record_use",
+      "latestReported": "1.1.1",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "sky_engine",
+      "version": "0.0.0",
+      "source": "sdk",
+      "scope": "runtime-graph",
+      "license": "Flutter engine multi-license manifest",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "0d5050142d6b4605704d8844fcd5656ac23e718cf8f7d1e41149950da5edb4ef"
+        }
+      ],
+      "automaticNoticeGroup": "flutter_engine",
+      "latestReported": "0.0.0",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "source_span",
+      "version": "1.10.2",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16"
+        }
+      ],
+      "automaticNoticeGroup": "source_span",
+      "latestReported": "1.10.2",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "sqflite",
+      "version": "2.4.8",
+      "source": "hosted",
+      "scope": "runtime-graph",
+      "license": "BSD-2-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "c81f9454cf3107c116bc3c1fd22b7d751523a2b11e17cf90c0db3327d3c9e0da"
+        }
+      ],
+      "automaticNoticeGroup": "sqflite",
+      "latestReported": "2.4.8",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "sqflite_android",
+      "version": "2.4.8",
+      "source": "hosted",
+      "scope": "runtime-graph",
+      "license": "BSD-2-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "c81f9454cf3107c116bc3c1fd22b7d751523a2b11e17cf90c0db3327d3c9e0da"
+        }
+      ],
+      "automaticNoticeGroup": "sqflite_android",
+      "latestReported": "2.4.8",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "sqflite_common",
+      "version": "2.5.19",
+      "source": "hosted",
+      "scope": "runtime-graph",
+      "license": "BSD-2-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "c81f9454cf3107c116bc3c1fd22b7d751523a2b11e17cf90c0db3327d3c9e0da"
+        }
+      ],
+      "automaticNoticeGroup": "sqflite_common",
+      "latestReported": "2.5.19",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "sqflite_common_ffi",
+      "version": "2.4.8",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-2-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "c81f9454cf3107c116bc3c1fd22b7d751523a2b11e17cf90c0db3327d3c9e0da"
+        }
+      ],
+      "automaticNoticeGroup": "sqflite_common_ffi",
+      "latestReported": "2.4.8",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "sqflite_darwin",
+      "version": "2.4.6",
+      "source": "hosted",
+      "scope": "other-platform-runtime",
+      "license": "BSD-2-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "c81f9454cf3107c116bc3c1fd22b7d751523a2b11e17cf90c0db3327d3c9e0da"
+        }
+      ],
+      "automaticNoticeGroup": "sqflite_darwin",
+      "latestReported": "2.4.6",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "sqflite_platform_interface",
+      "version": "2.4.4+1",
+      "source": "hosted",
+      "scope": "runtime-graph",
+      "license": "BSD-2-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "c81f9454cf3107c116bc3c1fd22b7d751523a2b11e17cf90c0db3327d3c9e0da"
+        }
+      ],
+      "automaticNoticeGroup": "sqflite_platform_interface",
+      "latestReported": "2.4.4+1",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "sqlite3",
+      "version": "3.9.4",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "MIT",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "67e5d73a3a0c6e41f33d688a672b1161bf7f16e04da9ae48a7a14f1ba7436a4d"
+        }
+      ],
+      "automaticNoticeGroup": "sqlite3",
+      "latestReported": "3.9.4",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "stack_trace",
+      "version": "1.12.2",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "ff0b91d4f3c32b25cb6ec84985e8da89b0ba2a2b2f7eef353cda5e5423a20390"
+        }
+      ],
+      "automaticNoticeGroup": "stack_trace",
+      "latestReported": "1.12.2",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "stream_channel",
+      "version": "2.1.4",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "ff15faa32a2e638107b7789592b14426162a75ba620044ee2340a20ec6ce5e73"
+        }
+      ],
+      "automaticNoticeGroup": "stream_channel",
+      "latestReported": "2.1.4",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "string_scanner",
+      "version": "1.4.1",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16"
+        }
+      ],
+      "automaticNoticeGroup": "string_scanner",
+      "latestReported": "1.4.1",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "synchronized",
+      "version": "3.6.1+3",
+      "source": "hosted",
+      "scope": "runtime-graph",
+      "license": "MIT",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "6d07c6bb60afb906049d507e19fcc4c6b59e35c0dd0f8a7302e87b3fb0576900"
+        }
+      ],
+      "automaticNoticeGroup": "synchronized",
+      "latestReported": "3.6.1+3",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "term_glyph",
+      "version": "1.2.2",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "ea97a7558a7bd7cee4e2355f7529e3cbebb0dcbb546ddb9a90f10c9eb6b08da5"
+        }
+      ],
+      "automaticNoticeGroup": "term_glyph",
+      "latestReported": "1.2.2",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "test_api",
+      "version": "0.7.14",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "ff1b9f0df9036c04be424b1e3ce12789bea880ad5ffc3a48e069ae2d40a087a4"
+        }
+      ],
+      "automaticNoticeGroup": "test_api",
+      "latestReported": "0.7.16",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "typed_data",
+      "version": "1.4.0",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "ff15faa32a2e638107b7789592b14426162a75ba620044ee2340a20ec6ce5e73"
+        }
+      ],
+      "automaticNoticeGroup": "typed_data",
+      "latestReported": "1.4.0",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "vector_math",
+      "version": "2.4.4",
+      "source": "hosted",
+      "scope": "runtime-graph",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "420f7739f169097f0aad1242045169cd643c8f1d94e62866fad265ae4c369b7d"
+        }
+      ],
+      "automaticNoticeGroup": "vector_math",
+      "latestReported": "2.4.4",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "vm_service",
+      "version": "15.4.0",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "ad6a71997da90924b2cfb1fb47ec46537f70faf469efe016168794ae45ed6888"
+        }
+      ],
+      "automaticNoticeGroup": "vm_service",
+      "latestReported": "15.4.0",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "web",
+      "version": "1.1.2",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "BSD-3-Clause",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "aa913ff50d7542eb8cc35b9f48a80928ac6819ba9057f85d424655e3e8dc271c"
+        }
+      ],
+      "automaticNoticeGroup": "web",
+      "latestReported": "1.1.2",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    },
+    {
+      "name": "yaml",
+      "version": "3.1.4",
+      "source": "hosted",
+      "scope": "development/test-only",
+      "license": "MIT",
+      "documents": [
+        {
+          "path": "LICENSE",
+          "sha256": "d47b93335401b052d79a2f5a3710e4cf7b5aed782faedf84d40fbdd6eb934ec7"
+        }
+      ],
+      "automaticNoticeGroup": "yaml",
+      "latestReported": "3.1.4",
+      "discontinued": false,
+      "retracted": false,
+      "advisoryFlag": false
+    }
+  ],
+  "maven": [
+    {
+      "name": "androidx.activity:activity",
+      "version": "1.8.1",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "c0ccbb0f6bd3f3a4fe338811dd8aee19b4919f4197613ee801bf33dd6dd702d7",
+          "description": "Provides the base Activity subclass and the relevant hooks to build a composable structure on top.",
+          "url": "https://developer.android.com/jetpack/androidx/releases/activity#1.8.1",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "activity-1.8.1.aar",
+          "sha256": "66bc2c13bd91fb8ea09e445b21f784d3e5d3a9ec9b180cd07e0e9208c2f939c6",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "activity-1.8.1-sources.jar",
+          "sha256": "ded663c2dd23c7a44f21d56407b267a0d76f1d5097d384b0cc7448138f48f855",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.annotation:annotation",
+      "version": "1.8.1",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "b71225974ec087eb96c25ef6819f55b1c22f530e85ca446ba735fb66ed04ff5c",
+          "description": "Provides source annotations for tooling and readability.",
+          "url": "https://developer.android.com/jetpack/androidx/releases/annotation#1.8.1",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "sources",
+          "file": "annotation-1.8.1-sources.jar",
+          "sha256": "706eb1c09bbc2ad74bf0f173e1fe77ac46fd7945efd9b6409053fb3f8763eff2",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.annotation:annotation-experimental",
+      "version": "1.4.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "41d2b9d879fc9221acda8e873ec7d26b153b9b8e04770ac79491e0576baef038",
+          "description": "Java annotation for use on unstable Android API surfaces. When used in conjunction with the Experimental annotation lint checks, this annotation provides functional parity with Kotlin's Experimental annotation.",
+          "url": "https://developer.android.com/jetpack/androidx/releases/annotation#1.4.0",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "annotation-experimental-1.4.0.aar",
+          "sha256": "c6eb7e676011ec65b32428373d450debdfc45179c4f8b3a752174fb87c17b08a",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "annotation-experimental-1.4.0-sources.jar",
+          "sha256": "783a221a7c1093ff8932053998a69a24489f7930806a32b55366108146d29c1d",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.annotation:annotation-jvm",
+      "version": "1.8.1",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "d49203733aa6fae046c3a3de4e796eed347595755486a64273989844759750b4",
+          "description": "Provides source annotations for tooling and readability.",
+          "url": "https://developer.android.com/jetpack/androidx/releases/annotation#1.8.1",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "annotation-jvm-1.8.1.jar",
+          "sha256": "9aab326d9492800991854360ac248f493ce7f7c3183519309b78ace9e240f6f6",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "annotation-jvm-1.8.1-sources.jar",
+          "sha256": "5add69d7bb907ade52823bf4b15730a1a32cfce6657bfbe7eb865b00107a6369",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.arch.core:core-common",
+      "version": "2.2.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "1e17d4af8d6425be2a69f8af4d654a87e0456259a9eef1542869bcb023547e28",
+          "description": "Android Arch-Common",
+          "url": "https://developer.android.com/jetpack/androidx/releases/arch-core#2.2.0",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "core-common-2.2.0.jar",
+          "sha256": "65308a06b1c00ee186cb9e19321383f043b993813f1522c47f4a3e3303bdba41",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "core-common-2.2.0-sources.jar",
+          "sha256": "563d430880d847890029234386ef03adb95403c34f3c9dec3a7002e2f4007ae4",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.arch.core:core-runtime",
+      "version": "2.2.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "0f953706598140d9d8735cdd5aeb1fa35933f4e2f31c0bf3eb81a053a4c8c1a5",
+          "description": "Android Arch-Runtime",
+          "url": "https://developer.android.com/jetpack/androidx/releases/arch-core#2.2.0",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "core-runtime-2.2.0.aar",
+          "sha256": "a1be5e0caa2b07623862af6ae21b3ab0718123245184d0e30dea81b53f990a47",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "core-runtime-2.2.0-sources.jar",
+          "sha256": "4adaab3a8ab711634d566d2e239e199af8b5ac92c1de85540dc34c7040754e96",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.collection:collection",
+      "version": "1.1.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "67e9066ca4acfdc6e3cc508293c31ba0398057ff118e4f70b1e1813c9a3456d1",
+          "description": "Standalone efficient collections.",
+          "url": "http://developer.android.com/tools/extras/support-library.html",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "collection-1.1.0.jar",
+          "sha256": "632a0e5407461de774409352940e292a291037724207a787820c77daf7d33b72",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "collection-1.1.0-sources.jar",
+          "sha256": "158ae7efee9c7394a241139ebf220751f8b812eda40269a38ef725dbe784b98d",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.concurrent:concurrent-futures",
+      "version": "1.1.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "748a34eb5d13d19d187adecaea82667fded5f1b0b98a655e13ed2e4a8b3d8ae6",
+          "description": "Androidx implementation of Guava's ListenableFuture",
+          "url": "https://developer.android.com/topic/libraries/architecture/index.html",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "concurrent-futures-1.1.0.jar",
+          "sha256": "0ce067c514a0d1049d1bebdf709e344ed3266fe9744275682937cdcb13334e9e",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "concurrent-futures-1.1.0-sources.jar",
+          "sha256": "cc06fb6045a6c066f50e237a3c2126bc88c16d358a57b3612ba633c9f530b0a0",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.core:core",
+      "version": "1.13.1",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "527abfa5a8d6af748b37e1c0162d1633a2d5ea4387b0205a8b436b6214ba1cf6",
+          "description": "Provides backward-compatible implementations of Android platform APIs and features.",
+          "url": "https://developer.android.com/jetpack/androidx/releases/core#1.13.1",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "core-1.13.1.aar",
+          "sha256": "2c27de199535675005553066597a4b20fa1eea7c228ab4ef6b32b5fe39ca1f59",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "core-1.13.1-sources.jar",
+          "sha256": "947cc4b95df57d5d2ed16149458f4d3757da63a019d2d55a740db625bb3efcd6",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.core:core-ktx",
+      "version": "1.13.1",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "31cc345b8c6cdd2046dcf67872df8a8cb4f44ea0cade4df80002caa7e3b71809",
+          "description": "Kotlin extensions for 'core' artifact",
+          "url": "https://developer.android.com/jetpack/androidx/releases/core#1.13.1",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "core-ktx-1.13.1.aar",
+          "sha256": "19ba50d094c7368ede1b4ccf1195ceb83e35970736593f823e5af716f8d05d70",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "core-ktx-1.13.1-sources.jar",
+          "sha256": "b6646f76cd2d59210561dffb16b32a4e5fcca6de37ca027f1dae82bfb0cf6493",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.customview:customview",
+      "version": "1.0.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "ce9e47b87184f5bd5e139e9becd5b26476d42d78c31bf2fdedc37acb41b9ad49",
+          "description": "The Support Library is a static library that you can add to your Android application in order to use APIs that are either not available for older platform versions or utility APIs that aren't a part of the framework APIs. Compatible on devices running API 14 or later.",
+          "url": "http://developer.android.com/tools/extras/support-library.html",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "customview-1.0.0.aar",
+          "sha256": "20e5b8f6526a34595a604f56718da81167c0b40a7a94a57daa355663f2594df2",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "customview-1.0.0-sources.jar",
+          "sha256": "87c910a3c3c5d1e4881ebcc7a8f7fced04fdad6ff1f8e5ff7f100adf62df1787",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.exifinterface:exifinterface",
+      "version": "1.4.1",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "944e867584e20748613cc7610bd5fa10a968cc98cb59fdfdb863e9f0201df289",
+          "description": "Android Support ExifInterface",
+          "url": "https://developer.android.com/jetpack/androidx/releases/exifinterface#1.4.1",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "exifinterface-1.4.1.aar",
+          "sha256": "17e17a6b86bb54074d3a7ecfa695ab920eaff4cf667a8371ed82e377580cfcf6",
+          "documents": [
+            {
+              "path": "META-INF/androidx/exifinterface/exifinterface/LICENSE.txt",
+              "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0"
+            }
+          ]
+        },
+        {
+          "kind": "sources",
+          "file": "exifinterface-1.4.1-sources.jar",
+          "sha256": "6451ce7b1d935c8d295bc704ae4cc9c1c1ef890ccf61dca65dccd17980990997",
+          "documents": [
+            {
+              "path": "META-INF/androidx/exifinterface/exifinterface/LICENSE.txt",
+              "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "androidx.fragment:fragment",
+      "version": "1.7.1",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "18bbbd3a53f8c1f026be496a847d9607ae06da9cb0f85f47f702fd27e2bd3906",
+          "description": "The Support Library is a static library that you can add to your Android application in order to use APIs that are either not available for older platform versions or utility APIs that aren't a part of the framework APIs. Compatible on devices running API 14 or later.",
+          "url": "https://developer.android.com/jetpack/androidx/releases/fragment#1.7.1",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "fragment-1.7.1.aar",
+          "sha256": "7ddebe9d830a04963733dcb340cab4bac1e69dfca797a6d59aa7bc56282150af",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "fragment-1.7.1-sources.jar",
+          "sha256": "e1f221e82d5d549dfc50151b5f80aab86dd62a3db71a5ca0b0a3bbabf91765df",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.interpolator:interpolator",
+      "version": "1.0.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "0ddc07cc39699f48ecd9ec894b5830c0f09e22e82959294edf37217224c88b7b",
+          "description": "The Support Library is a static library that you can add to your Android application in order to use APIs that are either not available for older platform versions or utility APIs that aren't a part of the framework APIs. Compatible on devices running API 14 or later.",
+          "url": "http://developer.android.com/tools/extras/support-library.html",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "interpolator-1.0.0.aar",
+          "sha256": "33193135a64fe21fa2c35eec6688f1a76e512606c0fc83dc1b689e37add7732a",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "interpolator-1.0.0-sources.jar",
+          "sha256": "fa13ada71fe7bd9461f622f418e7c16a18e85da7708fb505c75229a9b8830345",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.lifecycle:lifecycle-common",
+      "version": "2.7.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "8a7c2448917f84fa6793dfe8563b49c96562d6e86eed19c642ef300d5cd16bc0",
+          "description": "Android Lifecycle-Common",
+          "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.7.0",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "lifecycle-common-2.7.0.jar",
+          "sha256": "533ded8ee0645a18f6653da53fe1ec5a15430e7f36a737d45e410531f30f3318",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "lifecycle-common-2.7.0-sources.jar",
+          "sha256": "eea037c7fe165a0bd493d7e7c872d8e7da4c42623fcd356e12ede42e288c4c75",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.lifecycle:lifecycle-common-java8",
+      "version": "2.7.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "c29de269fca03230d0fb5ebf9c9560950b9f9bcd540ed7fcf85c08beca1afddb",
+          "description": "Android Lifecycle-Common for Java 8 Language",
+          "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.7.0",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "lifecycle-common-java8-2.7.0.jar",
+          "sha256": "c6deada2fac53b8ea6523dbda77597b128006674616f140f04df23264c6d1aa3",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "lifecycle-common-java8-2.7.0-sources.jar",
+          "sha256": "c6deada2fac53b8ea6523dbda77597b128006674616f140f04df23264c6d1aa3",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.lifecycle:lifecycle-livedata",
+      "version": "2.7.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "69885fd126b6866da760421636cb31cbf0fc5195f9962f45b9775c2d18496fc8",
+          "description": "Android Lifecycle LiveData",
+          "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.7.0",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "lifecycle-livedata-2.7.0.aar",
+          "sha256": "9affa24c6160dc8cadaac9422d4f714e5009537d0243afc4bc74b5b7cf0de4ad",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "lifecycle-livedata-2.7.0-sources.jar",
+          "sha256": "e1cd9061e43922cd9715feafb518d3a3d1c649a177a7b5ef71e6d0b4491609ad",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.lifecycle:lifecycle-livedata-core",
+      "version": "2.7.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "d8e8a0ccedc798db560c637df432159cb05ec3ad18f9b8f6648f59bd4580acd6",
+          "description": "Android Lifecycle LiveData Core",
+          "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.7.0",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "lifecycle-livedata-core-2.7.0.aar",
+          "sha256": "af8e11b87e030d6e3107ed39adcf01fa10d6259eb15c43cba6e7b4e3ffaedf27",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "lifecycle-livedata-core-2.7.0-sources.jar",
+          "sha256": "5ed0b2f1e01bed494c9d70558a6b1fca295c32f47e5d9e652b316e8989d9689c",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.lifecycle:lifecycle-livedata-core-ktx",
+      "version": "2.7.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "67502b56b0695b2c2a1c8ff2b93ebd23b6c3d0c214f1ea3b96211eca98960fc4",
+          "description": "Kotlin extensions for 'livedata-core' artifact",
+          "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.7.0",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "lifecycle-livedata-core-ktx-2.7.0.aar",
+          "sha256": "a97f4c2191ebdd32f99ac229597bd1a92446b01cd1a088d13494cc05cabf0def",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "lifecycle-livedata-core-ktx-2.7.0-sources.jar",
+          "sha256": "52aebe57b7619530d5d762671262a6be54972c7ab64e41a330d81ab21adfcba9",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.lifecycle:lifecycle-process",
+      "version": "2.7.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "7b07a80cb709396b69b071ea1a9177846ed699b4b44bebb1f9bad8bbbf21a23d",
+          "description": "Android Lifecycle Process",
+          "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.7.0",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "lifecycle-process-2.7.0.aar",
+          "sha256": "6fb33d9473a4933da9d98a0b12b606127e80681bd9b90309ccd2c2230863b939",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "lifecycle-process-2.7.0-sources.jar",
+          "sha256": "ddbe8ab100f081cd8b899404183e0a0818436e64f1a9a7e56e2323bf28d31900",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.lifecycle:lifecycle-runtime",
+      "version": "2.7.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "fec5849eef5069ae19f0c6270d76421485f461f1025c90277b05ddd713c7e365",
+          "description": "Android Lifecycle Runtime",
+          "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.7.0",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "lifecycle-runtime-2.7.0.aar",
+          "sha256": "81c6fb1dbb6a3cd7dc827d7b08e1c8142ed3a400a3422441108480e22f8937c4",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "lifecycle-runtime-2.7.0-sources.jar",
+          "sha256": "ee988b3f96c8252e50b4a9eb823ba0f472a46f54f33f1b59f1149eb4c7a14c6d",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.lifecycle:lifecycle-viewmodel",
+      "version": "2.7.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "700f289173adcd0c6144da0c692c4e40b0a83af5a1392c544da982f4aabbd48e",
+          "description": "Android Lifecycle ViewModel",
+          "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.7.0",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "lifecycle-viewmodel-2.7.0.aar",
+          "sha256": "4e1d92e289920cd7b50e3671b9191bd413407349cda6f602b0285464f41c1c82",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "lifecycle-viewmodel-2.7.0-sources.jar",
+          "sha256": "9a128207cd40986aaec6354b7e88f5b8ef865d31b1195e71990784940bdeb33d",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.lifecycle:lifecycle-viewmodel-savedstate",
+      "version": "2.7.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "df0107a734b53080a2847bfabbf8e127958b765f6d5a0d5e028281af3964623f",
+          "description": "Android Lifecycle ViewModel",
+          "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.7.0",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "lifecycle-viewmodel-savedstate-2.7.0.aar",
+          "sha256": "57c578862e219e360c6957ff0bca6f169707b1e5582d4fa593e284f7f63e33f6",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "lifecycle-viewmodel-savedstate-2.7.0-sources.jar",
+          "sha256": "046a6aadc758c45be321e804daae8686fff374d42e9291a2fbf2612183fa6533",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.loader:loader",
+      "version": "1.0.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "c978d550808b47434aa49a63164110a50b55b0bcc6160a93a2e37d5110df8c5e",
+          "description": "The Support Library is a static library that you can add to your Android application in order to use APIs that are either not available for older platform versions or utility APIs that aren't a part of the framework APIs. Compatible on devices running API 14 or later.",
+          "url": "http://developer.android.com/tools/extras/support-library.html",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "loader-1.0.0.aar",
+          "sha256": "11f735cb3b55c458d470bed9e25254375b518b4b1bad6926783a7026db0f5025",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "loader-1.0.0-sources.jar",
+          "sha256": "efcbafaac8fc06bd5b162b57ac1e146d11919b79dea2202339470c931cecdc67",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.profileinstaller:profileinstaller",
+      "version": "1.3.1",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "08263eb70a814a7cb26d11d3a83825f84c29f3e4b59f9134724e0e02e2bbd768",
+          "description": "Allows libraries to prepopulate ahead of time compilation traces to be read by ART",
+          "url": "https://developer.android.com/jetpack/androidx/releases/profileinstaller#1.3.1",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "profileinstaller-1.3.1.aar",
+          "sha256": "d0e402ec31f24028a1dc7eb6a0a3f9d9635c1459392cd734396343b73d673948",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "profileinstaller-1.3.1-sources.jar",
+          "sha256": "0ff5f58d8df11e5f8254013b04386789bdb1367288e9eb74433198261fb14d95",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.savedstate:savedstate",
+      "version": "1.2.1",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "0d33bc285df1e12f22780f1624a6f0b38ea2a6181b0955ec6641caf620c50cbf",
+          "description": "Android Lifecycle Saved State",
+          "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.2.1",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "savedstate-1.2.1.aar",
+          "sha256": "21a7d4bcf6bdb94ad7b9283801529300b4fbb8808ca4f191e0cdce6fd8e4705a",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "savedstate-1.2.1-sources.jar",
+          "sha256": "fd201fb9ea2d3e66262cb09bf1e33cbbe41050fcfcb96c9ce197f1780b614a73",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.startup:startup-runtime",
+      "version": "1.1.1",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "f4114b5c6859bb1bc3caf281cb6d6f25998fa7f7292c64ceaea74a93210e746b",
+          "description": "Android App Startup Runtime",
+          "url": "https://developer.android.com/jetpack/androidx/releases/startup#1.1.1",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "startup-runtime-1.1.1.aar",
+          "sha256": "e0a6329a371262fe4c450372b70fdaf33b769ef6917094723787cfce896b1dd3",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "startup-runtime-1.1.1-sources.jar",
+          "sha256": "53e03bc065b26b2227b5fdca6776cbfa0d1a69afb8f3c1e96c1743fa54320196",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.tracing:tracing",
+      "version": "1.2.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "f34bec4eb58871d31002901377108aaa1ebfe77fa6d882b8b86200b158e26ea1",
+          "description": "Android Tracing",
+          "url": "https://developer.android.com/jetpack/androidx/releases/tracing#1.2.0",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "tracing-1.2.0.aar",
+          "sha256": "6faa90390d1fdbf0adb9a99bf99de67b94c6c6f35aea9510593a9d17973736a2",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "tracing-1.2.0-sources.jar",
+          "sha256": "3daf3a210e213f1675e6ea9ae2a9c0b9c837b42805835b65d999eca58fbddc90",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.versionedparcelable:versionedparcelable",
+      "version": "1.1.1",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "5f51e65873ca612de3838fa90d2ee95b8d040efd31b9c390a19bf94d615cdb2f",
+          "description": "Provides a stable but relatively compact binary serialization format that can be passed across processes or persisted safely.",
+          "url": "http://developer.android.com/tools/extras/support-library.html",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "versionedparcelable-1.1.1.aar",
+          "sha256": "57e8d93260d18d5b9007c9eed3c64ad159de90c8609ebfc74a347cbd514535a4",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "versionedparcelable-1.1.1-sources.jar",
+          "sha256": "135016af471acf4cd9583d36ceb779710c6b46812ccaaef7c526d5d60eae6b0b",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.viewpager:viewpager",
+      "version": "1.0.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "1f72f836339d03c6eb013f65075e76ca87075a577578eb4f95f74a3a5d253128",
+          "description": "The Support Library is a static library that you can add to your Android application in order to use APIs that are either not available for older platform versions or utility APIs that aren't a part of the framework APIs. Compatible on devices running API 14 or later.",
+          "url": "http://developer.android.com/tools/extras/support-library.html",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "viewpager-1.0.0.aar",
+          "sha256": "147af4e14a1984010d8f155e5e19d781f03c1d70dfed02a8e0d18428b8fc8682",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "viewpager-1.0.0-sources.jar",
+          "sha256": "d4f9a044ab8c23392b12a3f2930d5fd6b5982421a746f2f2a812e9619431fbfd",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.window.extensions.core:core",
+      "version": "1.0.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "ec7573c61c1f9f510f6e5bcad2683b4dcb401fee75426c0f57b41490836791c8",
+          "description": "The Core APIs for Window Manager Library Extensions",
+          "url": "https://developer.android.com/jetpack/androidx/releases/window-extensions-core#1.0.0",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "core-1.0.0.aar",
+          "sha256": "3100854b2dc0de5c4d88b47e1c5db30801770c821dca28189443b7624f4008ae",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "core-1.0.0-sources.jar",
+          "sha256": "95d5005752d513694d7922553af4249855f05a358fff7b2016686c1f3828ebcb",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.window:window",
+      "version": "1.2.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "280c00e2495e1d5749b1c0ab59fc728a2964ccb33f5e11880857ee2efe4ec15b",
+          "description": "WindowManager Jetpack library. Currently only provides additional functionality on foldable devices.",
+          "url": "https://developer.android.com/jetpack/androidx/releases/window#1.2.0",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "window-1.2.0.aar",
+          "sha256": "a834c217d973112777533daf1281dab33bd778fadd2d66bebc39b5fe81a890ac",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "window-1.2.0-sources.jar",
+          "sha256": "9c4df6e9fc5f3edb3afa4cba0a720c707f4aa6979d5e6c626ae0596296e307d0",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.window:window-java",
+      "version": "1.2.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "73570afdc9db596396a92beefe4de5d22afac7eab112c4ab30737bb7f884a1fd",
+          "description": "WindowManager Java Support",
+          "url": "https://developer.android.com/jetpack/androidx/releases/window#1.2.0",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "window-java-1.2.0.aar",
+          "sha256": "e3defb5ee3857757505d7ad66275dc3a0b014169301b89d6e4eec03b0e45bcab",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "window-java-1.2.0-sources.jar",
+          "sha256": "b257a29441778b87c704f39b2abb957d6a82ff639dec45f51811f69627576d1b",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "com.getkeepsafe.relinker:relinker",
+      "version": "1.4.5",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "099e4e007b80700c25190b81ac7b256f42b04f1e829dbd0673f0c415e9613426",
+          "description": "A robust native library loader for Android",
+          "url": "https://github.com/KeepSafe/ReLinker",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "relinker-1.4.5.aar",
+          "sha256": "b03b4d113a9fef79400ae854c17757c2915725e6ffd1d61116eadaeb5613374a",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "relinker-1.4.5-sources.jar",
+          "sha256": "917d8eb9d7f7f8758afdf9878942c221636adba31cdab657093f3f671a2eb944",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "com.google.guava:listenablefuture",
+      "version": "1.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "POM inherits com.google.guava:guava-parent:26.0-android; upstream ListenableFuture copyright and Apache-2.0 terms",
+      "poms": [
+        {
+          "sha256": "53873caf26bc1ed8a567ea6c939ab2aaa3f47a5e32d5cade95ddf5080d23238a",
+          "description": "Contains Guava's com.google.common.util.concurrent.ListenableFuture class,\n    without any of its other classes -- but is also available in a second\n    \"version\" that omits the class to avoid conflicts with the copy in Guava\n    itself. The idea is:\n\n    - If users want only ListenableFuture, they depend on listenablefuture-1.0.\n\n    - If users want all of Guava, they depend on guava, which, as of Guava\n    27.0, depends on\n    listenablefuture-9999.0-empty-to-avoid-conflict-with-guava. The 9999.0-...\n    version number is enough for some build systems (notably, Gradle) to select\n    that empty artifact over the \"real\" listenablefuture-1.0 -- avoiding a\n    conflict with the copy of ListenableFuture in guava itself. If users are\n    using an older version of Guava or a build system other than Gradle, they\n    may see class conflicts. If so, they can solve them by manually excluding\n    the listenablefuture artifact or manually forcing their build systems to\n    use 9999.0-....",
+          "url": "",
+          "licenses": [],
+          "parent": {
+            "groupId": "com.google.guava",
+            "artifactId": "guava-parent",
+            "version": "26.0-android"
+          }
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "listenablefuture-1.0.jar",
+          "sha256": "e4ad7607e5c0477c6f890ef26a49cb8d1bb4dffb650bab4502afee64644e3069",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "listenablefuture-1.0-sources.jar",
+          "sha256": "3d1bd8d4a39b293612a40e547ec51d9ce34fa638d7adeae83871cdbe2923b161",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "io.flutter:arm64_v8a_release",
+      "version": "1.0.0-9cd60c2018612c4602571f959abc20236181c996",
+      "license": "Flutter engine multi-license manifest",
+      "noticeLocation": "flutter-engine",
+      "basis": "Flutter SDK engine revision and complete SDK automatic license collection",
+      "poms": [
+        {
+          "sha256": "3fce2fe36b945e0fb6585a0f1e8a513250336c3fdae3b805f10020c590064649",
+          "description": "",
+          "url": "",
+          "licenses": [],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "arm64_v8a_release-1.0.0-9cd60c2018612c4602571f959abc20236181c996.jar",
+          "sha256": "b144f38dd6f93635c90ab4ac587aa0cd35e11dab859c744a48236cf9743caf1b",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "io.flutter:armeabi_v7a_release",
+      "version": "1.0.0-9cd60c2018612c4602571f959abc20236181c996",
+      "license": "Flutter engine multi-license manifest",
+      "noticeLocation": "flutter-engine",
+      "basis": "Flutter SDK engine revision and complete SDK automatic license collection",
+      "poms": [
+        {
+          "sha256": "ccafe2fbad4cb18529c21c956df56162f307cc14490d4ff4d034dc968c7263aa",
+          "description": "",
+          "url": "",
+          "licenses": [],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "armeabi_v7a_release-1.0.0-9cd60c2018612c4602571f959abc20236181c996.jar",
+          "sha256": "a3d0cdb374f947346966607e4be87ed46600c1e859678aa861d6314234e5b6a7",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "io.flutter:flutter_embedding_release",
+      "version": "1.0.0-9cd60c2018612c4602571f959abc20236181c996",
+      "license": "Flutter engine multi-license manifest",
+      "noticeLocation": "flutter-engine",
+      "basis": "Flutter SDK engine revision and complete SDK automatic license collection",
+      "poms": [
+        {
+          "sha256": "47f02d32741e72b3051c7eeeeaed6e4790faa3b50e7a62654b0dab11e4a07201",
+          "description": "",
+          "url": "",
+          "licenses": [],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "flutter_embedding_release-1.0.0-9cd60c2018612c4602571f959abc20236181c996.jar",
+          "sha256": "9fe04aa7a7bcb5d7650ecd902f81dfc74b6f537c55bd92f652a2bde4f9091465",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "flutter_embedding_release-1.0.0-9cd60c2018612c4602571f959abc20236181c996-sources.jar",
+          "sha256": "49b63cb309d6810d506942568b32a30c309c17e31407c8b7aa4684266468e458",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "io.flutter:x86_64_release",
+      "version": "1.0.0-9cd60c2018612c4602571f959abc20236181c996",
+      "license": "Flutter engine multi-license manifest",
+      "noticeLocation": "flutter-engine",
+      "basis": "Flutter SDK engine revision and complete SDK automatic license collection",
+      "poms": [
+        {
+          "sha256": "cc7e2124e17363229c7f135fee0b7180dcc42a5a28a1e5e7792805ea05bf41a0",
+          "description": "",
+          "url": "",
+          "licenses": [],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "x86_64_release-1.0.0-9cd60c2018612c4602571f959abc20236181c996.jar",
+          "sha256": "faaf56957c3334908684b1340ef5d6895eae822cf4608b5924c23947ea1ddf76",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "org.jetbrains.kotlin:kotlin-stdlib",
+      "version": "2.4.20",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "bd69b382dba8e2b7ae3846375eb2f1389017eb908987277051ae4e3acec8c938",
+          "description": "Kotlin Standard Library",
+          "url": "https://kotlinlang.org/",
+          "licenses": [
+            {
+              "name": "Apache-2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": ""
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "kotlin-stdlib-2.4.20.jar",
+          "sha256": "2226de463d309d4a5500a481320b3dea515a6981dcae1def531fbc158884e25f",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "kotlin-stdlib-2.4.20-sources.jar",
+          "sha256": "9a2ce1266925b3cb0ff361392b91c3e288d3e78ca0961bb39e33e27aa6d1749a",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-common",
+      "version": "2.4.20",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "2c4c948cb26a9c874750f7afa856aeeaf078e5d98da5a2a5f852458e53315681",
+          "description": "Kotlin Common Standard Library (legacy, use kotlin-stdlib instead)",
+          "url": "https://kotlinlang.org/",
+          "licenses": [
+            {
+              "name": "Apache-2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": ""
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": []
+    },
+    {
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-jdk7",
+      "version": "1.8.20",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "3622d106578cddcc0a9ec20f8ce815f7f49ff542f640228d2141fcaf80616b06",
+          "description": "Kotlin Standard Library JDK 7 extension",
+          "url": "https://kotlinlang.org/",
+          "licenses": [
+            {
+              "name": "The Apache License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": ""
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "kotlin-stdlib-jdk7-1.8.20.jar",
+          "sha256": "af1ec40c3b951afdcc0c2a0173c7b81763c5281c2d5bafbf0a8544a24c5dcc0c",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "kotlin-stdlib-jdk7-1.8.20-sources.jar",
+          "sha256": "ea10d3e5e6e695d8a5283cbf116321acae6ba42d0bdd3eda50f7c34a26fa25cb",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "org.jetbrains.kotlin:kotlin-stdlib-jdk8",
+      "version": "1.8.20",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "3a462214a336e995687769531b1e37b0c81d8e10c9949cd5ea7ae1d7803a0232",
+          "description": "Kotlin Standard Library JDK 8 extension",
+          "url": "https://kotlinlang.org/",
+          "licenses": [
+            {
+              "name": "The Apache License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": ""
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "kotlin-stdlib-jdk8-1.8.20.jar",
+          "sha256": "e398b67977622718bf18ff99b739c7d9da060f33fb458a2e25203221c16af010",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "kotlin-stdlib-jdk8-1.8.20-sources.jar",
+          "sha256": "40e9a80f6b953d12389623760d438e69914098d0c4d7053f70f90533ec041259",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "org.jetbrains.kotlinx:kotlinx-coroutines-android",
+      "version": "1.7.1",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "80f47d014115258758d4e1c5e4c9238c9eed36d2249d1d25858a934b29aba5df",
+          "description": "Coroutines support libraries for Kotlin",
+          "url": "https://github.com/Kotlin/kotlinx.coroutines",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "kotlinx-coroutines-android-1.7.1.jar",
+          "sha256": "107313760c18f8da174e8d8103504a468e806e88f7b55a84bd1c0eaeea118e9a",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "kotlinx-coroutines-android-1.7.1-sources.jar",
+          "sha256": "56f263263074f65033ca2ad50fc51c901caee7c1e1dc7545151b1ad73f322a1d",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "org.jetbrains.kotlinx:kotlinx-coroutines-bom",
+      "version": "1.7.1",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "b925aa988c40a5c7aa0c77b21373feb18c39414926bd51c76ef44434f5bae9c2",
+          "description": "Coroutines support libraries for Kotlin",
+          "url": "https://github.com/Kotlin/kotlinx.coroutines",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": []
+    },
+    {
+      "name": "org.jetbrains.kotlinx:kotlinx-coroutines-core",
+      "version": "1.7.1",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "046b010fc7a0e43d2bfc73a9de7675de5541006cbce96163121746034d69d723",
+          "description": "Coroutines support libraries for Kotlin",
+          "url": "https://github.com/Kotlin/kotlinx.coroutines",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "sources",
+          "file": "kotlinx-coroutines-core-1.7.1-sources.jar",
+          "sha256": "a49b21b89f16d9ab2ca82700d27a4bee8adacc15b4518be8b5daaf7098b895bd",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm",
+      "version": "1.7.1",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "85c19db10dbc448a04663cdfb478243eda0a8d6b127f108f19955b16d489b35d",
+          "description": "Coroutines support libraries for Kotlin",
+          "url": "https://github.com/Kotlin/kotlinx.coroutines",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "kotlinx-coroutines-core-jvm-1.7.1.jar",
+          "sha256": "7496cffdd3eb10109acdda1c3212f6ac7815789e09380dc9e2ccdec496dba3fc",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "kotlinx-coroutines-core-jvm-1.7.1-sources.jar",
+          "sha256": "e757393e38bfd6c4ea916bc45f5f1cefbd9a3b271abd1c16e824210842f8c839",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "org.jetbrains:annotations",
+      "version": "23.0.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "c9490f655132328df2cfbcfdf743f53fc3916d6c1d10437175a6ca6e3a67771c",
+          "description": "A set of annotations used for code inspection support and code documentation.",
+          "url": "https://github.com/JetBrains/java-annotations",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "annotations-23.0.0.jar",
+          "sha256": "7b0f19724082cbfcbc66e5abea2b9bc92cf08a1ea11e191933ed43801eb3cd05",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "annotations-23.0.0-sources.jar",
+          "sha256": "ff2309b42f7584520497bb48bc609aca04c9886cf48708f14be83f00423ec144",
+          "documents": []
+        }
+      ]
+    },
+    {
+      "name": "org.jspecify:jspecify",
+      "version": "1.0.0",
+      "license": "Apache-2.0",
+      "noticeLocation": "supplement",
+      "basis": "exact resolved Maven POM license declaration",
+      "poms": [
+        {
+          "sha256": "cdab929a3b95211f43d2090c5e2d0dfe8465960e378bc32b35841dab324433a6",
+          "description": "An artifact of well-named and well-specified annotations to power static analysis checks",
+          "url": "http://jspecify.org/",
+          "licenses": [
+            {
+              "name": "The Apache License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": ""
+            }
+          ],
+          "parent": null
+        }
+      ],
+      "artifacts": [
+        {
+          "kind": "binaries",
+          "file": "jspecify-1.0.0.jar",
+          "sha256": "1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab",
+          "documents": []
+        },
+        {
+          "kind": "sources",
+          "file": "jspecify-1.0.0-sources.jar",
+          "sha256": "adf0898191d55937fb3192ba971826f4f294292c4a960740f3c27310e7b70296",
+          "documents": []
+        }
+      ]
+    }
+  ]
+}

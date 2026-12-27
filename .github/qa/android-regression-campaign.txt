@@ -1,0 +1,4 @@
+Planner final Android regression campaign — 2026-12-26
+Requested baseline: 4f91f530be729f14ecae0f36dee97087454ada03
+upgrade_baseline_run=51925001607
+Change this marker to launch fresh CI, release/security, native background, independent UI, screenshot and exact-source expanded compatibility workflows. QA signing only; no Play upload.

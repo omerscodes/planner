@@ -113,7 +113,22 @@ class Task {
     this.reminderAt,
     this.revision = 0,
     this.updatedAtMs = 0,
-  });
+    String? storedDue,
+    String? storedReminder,
+    String? storedCreated,
+  }) : _storedDue = storedDue,
+       _storedReminder = storedReminder,
+       _storedCreated = storedCreated;
+
+  // Keep original SQLite date strings when an unrelated edit saves this row.
+  // Legacy due dates were instants and cannot be migrated to their original
+  // calendar day without knowing the original zone. Damaged values are also
+  // retained for recovery rather than being silently overwritten.
+  final String? _storedDue, _storedReminder, _storedCreated;
+  bool get hasUnreadableDates =>
+      (_storedDue != null && dueDate == null) ||
+      (_storedReminder != null && reminderAt == null) ||
+      (_storedCreated != null && DateTime.tryParse(_storedCreated) == null);
 
   final String id;
   final String title;
@@ -169,6 +184,12 @@ class Task {
         reminderAt: clearReminder ? null : (reminderAt ?? this.reminderAt),
         revision: revision ?? this.revision,
         updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+        storedDue: clearDue || (dueDate != null && dueDate != this.dueDate)
+            ? null : _storedDue,
+        storedReminder: clearReminder ||
+                (reminderAt != null && reminderAt != this.reminderAt)
+            ? null : _storedReminder,
+        storedCreated: _storedCreated,
       );
 
   Map<String, Object?> toJson() => {
@@ -208,29 +229,55 @@ class Task {
         'hasReminder': hasReminder ? 1 : 0,
         'hasDate': hasDate ? 1 : 0,
         'tagLabel': tagLabel,
-        'createdAt': isoUtc(createdAt),
-        'dueAt': dueDate?.toUtc().toIso8601String(),
-        'reminderAt': reminderAt?.toUtc().toIso8601String(),
+        'createdAt': _storedCreated ?? isoUtc(createdAt),
+        // Newly selected due dates are local calendar days, not UTC instants.
+        // This uses the existing TEXT column and requires no database migration.
+        'dueAt': _storedDue ?? (dueDate == null ? null : _calendarDay(dueDate!)),
+        'reminderAt': _storedReminder ?? reminderAt?.toUtc().toIso8601String(),
         'revision': revision,
         'updatedAt': updatedAtMs,
       };
 
-  static DateTime? _parse(Object? v) =>
-      v == null ? null : DateTime.parse(v as String).toLocal();
+  static String _calendarDay(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
 
-  factory Task.fromRow(Map<String, Object?> r) => Task(
+  static DateTime? _parse(String? v, {bool dateOnly = false}) {
+    if (v == null) return null;
+    final parsed = DateTime.tryParse(v);
+    if (parsed == null) return null;
+    if (dateOnly && RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(v)) {
+      // DateTime.parse normalizes e.g. February 30 rather than rejecting it.
+      return _calendarDay(parsed) == v ? parsed : null;
+    }
+    return parsed.toLocal();
+  }
+
+  factory Task.fromRow(Map<String, Object?> r) {
+    final rawDue = r['dueAt'] as String?;
+    final rawReminder = r['reminderAt'] as String?;
+    final rawCreated = r['createdAt'] as String;
+    final due = _parse(rawDue, dateOnly: true);
+    final reminder = _parse(rawReminder);
+    return Task(
         id: r['id'] as String,
         title: r['title'] as String,
         categoryId: r['categoryId'] as String,
         isDone: (r['isDone'] as int) == 1,
         isImportant: (r['isImportant'] as int) == 1,
-        hasReminder: (r['hasReminder'] as int) == 1,
-        hasDate: (r['hasDate'] as int) == 1,
+        hasReminder: (r['hasReminder'] as int) == 1 &&
+            (rawReminder == null || reminder != null),
+        hasDate: (r['hasDate'] as int) == 1 && (rawDue == null || due != null),
         tagLabel: r['tagLabel'] as String?,
-        createdAt: DateTime.parse(r['createdAt'] as String),
-        dueDate: _parse(r['dueAt']),
-        reminderAt: _parse(r['reminderAt']),
+        createdAt: DateTime.tryParse(rawCreated) ?? DateTime.utc(1970),
+        dueDate: due,
+        reminderAt: reminder,
+        storedDue: rawDue,
+        storedReminder: rawReminder,
+        storedCreated: rawCreated,
         revision: (r['revision'] as int?) ?? 0,
         updatedAtMs: (r['updatedAt'] as int?) ?? 0,
       );
+  }
 }

@@ -15,6 +15,11 @@
 
         <TextView
             android:id="@+id/title"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:focusable="true"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -25,6 +30,7 @@
 
         <TextView
             android:id="@+id/page_label"
+            android:singleLine="true"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="4dp"
@@ -33,17 +39,21 @@
 
         <ImageButton
             android:id="@+id/btn_up"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@android:color/transparent"
+            android:padding="12dp"
+            android:focusable="true"
             android:contentDescription="Previous page"
             android:src="@drawable/ic_chevron_up" />
 
         <ImageButton
             android:id="@+id/btn_down"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@android:color/transparent"
+            android:padding="12dp"
+            android:focusable="true"
             android:contentDescription="Next page"
             android:src="@drawable/ic_chevron_down" />
     </LinearLayout>
@@ -51,23 +61,27 @@
     <LinearLayout
         android:id="@+id/row0"
         android:layout_width="match_parent"
-        android:layout_height="32dp"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:importantForAccessibility="no"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone">
 
         <ImageButton
             android:id="@+id/chk0"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@android:color/transparent"
+            android:focusable="true"
             android:contentDescription="Toggle task"
-            android:padding="5dp"
+            android:padding="13dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_check_off" />
 
         <TextView
             android:id="@+id/txt0"
+            android:importantForAccessibility="no"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
@@ -93,23 +107,27 @@
     <LinearLayout
         android:id="@+id/row1"
         android:layout_width="match_parent"
-        android:layout_height="32dp"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:importantForAccessibility="no"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone">
 
         <ImageButton
             android:id="@+id/chk1"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@android:color/transparent"
+            android:focusable="true"
             android:contentDescription="Toggle task"
-            android:padding="5dp"
+            android:padding="13dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_check_off" />
 
         <TextView
             android:id="@+id/txt1"
+            android:importantForAccessibility="no"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
@@ -135,23 +153,27 @@
     <LinearLayout
         android:id="@+id/row2"
         android:layout_width="match_parent"
-        android:layout_height="32dp"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:importantForAccessibility="no"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone">
 
         <ImageButton
             android:id="@+id/chk2"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@android:color/transparent"
+            android:focusable="true"
             android:contentDescription="Toggle task"
-            android:padding="5dp"
+            android:padding="13dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_check_off" />
 
         <TextView
             android:id="@+id/txt2"
+            android:importantForAccessibility="no"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
@@ -177,23 +199,27 @@
     <LinearLayout
         android:id="@+id/row3"
         android:layout_width="match_parent"
-        android:layout_height="32dp"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:importantForAccessibility="no"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone">
 
         <ImageButton
             android:id="@+id/chk3"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@android:color/transparent"
+            android:focusable="true"
             android:contentDescription="Toggle task"
-            android:padding="5dp"
+            android:padding="13dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_check_off" />
 
         <TextView
             android:id="@+id/txt3"
+            android:importantForAccessibility="no"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
@@ -219,23 +245,27 @@
     <LinearLayout
         android:id="@+id/row4"
         android:layout_width="match_parent"
-        android:layout_height="32dp"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:importantForAccessibility="no"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone">
 
         <ImageButton
             android:id="@+id/chk4"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@android:color/transparent"
+            android:focusable="true"
             android:contentDescription="Toggle task"
-            android:padding="5dp"
+            android:padding="13dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_check_off" />
 
         <TextView
             android:id="@+id/txt4"
+            android:importantForAccessibility="no"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
@@ -261,23 +291,27 @@
     <LinearLayout
         android:id="@+id/row5"
         android:layout_width="match_parent"
-        android:layout_height="32dp"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:importantForAccessibility="no"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone">
 
         <ImageButton
             android:id="@+id/chk5"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@android:color/transparent"
+            android:focusable="true"
             android:contentDescription="Toggle task"
-            android:padding="5dp"
+            android:padding="13dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_check_off" />
 
         <TextView
             android:id="@+id/txt5"
+            android:importantForAccessibility="no"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
@@ -303,23 +337,27 @@
     <LinearLayout
         android:id="@+id/row6"
         android:layout_width="match_parent"
-        android:layout_height="32dp"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:importantForAccessibility="no"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone">
 
         <ImageButton
             android:id="@+id/chk6"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@android:color/transparent"
+            android:focusable="true"
             android:contentDescription="Toggle task"
-            android:padding="5dp"
+            android:padding="13dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_check_off" />
 
         <TextView
             android:id="@+id/txt6"
+            android:importantForAccessibility="no"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"

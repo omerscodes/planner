@@ -1,0 +1,236 @@
+{
+  "candidate": "1.0.0-rc1-physical-qa",
+  "testedSourceSha": "4f48c38f182ef24b2e925a068efc873e77e8e1fb",
+  "sourceTreeBlobCount": 177,
+  "apk": {
+    "filename": "Planner_1.0.0_v5_RC1_Physical_QA_DO_NOT_UPLOAD.apk",
+    "sha256": "4c0c04dd0e705f387f99cd68664b061d095c5cdf13a2497103cf50eff64d1208",
+    "sizeBytes": 52501811,
+    "certificateSha256": "28a0b8b34d7175ef92d142e6af2edc6058b0846d3be776915a9db48704c12930",
+    "certificateNotAfterUtc": "2027-01-26T00:54:14Z",
+    "signatureSchemes": [
+      "v2",
+      "v3"
+    ],
+    "applicationId": "com.planner.app",
+    "versionName": "1.0.0",
+    "versionCode": 5,
+    "minSdk": 26,
+    "targetSdk": 36,
+    "debuggable": false,
+    "nativeLibraries": [
+      {
+        "path": "lib/arm64-v8a/libapp.so",
+        "elfClass": 2,
+        "elfMachine": 183,
+        "zipOffset": 425984,
+        "zipAlignment16K": true,
+        "stored": true,
+        "loadAlignments": [
+          65536,
+          65536,
+          65536
+        ],
+        "fileBytes": 6292440
+      },
+      {
+        "path": "lib/arm64-v8a/libflutter.so",
+        "elfClass": 2,
+        "elfMachine": 183,
+        "zipOffset": 6733824,
+        "zipAlignment16K": true,
+        "stored": true,
+        "loadAlignments": [
+          65536,
+          65536,
+          65536
+        ],
+        "fileBytes": 11346608
+      },
+      {
+        "path": "lib/armeabi-v7a/libapp.so",
+        "elfClass": 1,
+        "elfMachine": 40,
+        "zipOffset": 18087936,
+        "zipAlignment16K": true,
+        "stored": true,
+        "loadAlignments": [
+          16384,
+          16384,
+          16384
+        ],
+        "fileBytes": 6914632
+      },
+      {
+        "path": "lib/armeabi-v7a/libflutter.so",
+        "elfClass": 1,
+        "elfMachine": 40,
+        "zipOffset": 25018368,
+        "zipAlignment16K": true,
+        "stored": true,
+        "loadAlignments": [
+          65536,
+          65536,
+          65536
+        ],
+        "fileBytes": 8458724
+      },
+      {
+        "path": "lib/x86_64/libapp.so",
+        "elfClass": 2,
+        "elfMachine": 62,
+        "zipOffset": 33488896,
+        "zipAlignment16K": true,
+        "stored": true,
+        "loadAlignments": [
+          65536,
+          65536,
+          65536
+        ],
+        "fileBytes": 6489048
+      },
+      {
+        "path": "lib/x86_64/libflutter.so",
+        "elfClass": 2,
+        "elfMachine": 62,
+        "zipOffset": 39993344,
+        "zipAlignment16K": true,
+        "stored": true,
+        "loadAlignments": [
+          65536,
+          65536,
+          65536
+        ],
+        "fileBytes": 12467680
+      }
+    ]
+  },
+  "qaBundleSha256": "0997dd52be8c80718f1a2d89f6861283f6d7bad560a0b62e395f538e631397ad",
+  "payloadSha256": "7ccc183c2d71dd99cda944feda0477b11876068a1f0db5de0267d0bec34ca657",
+  "pubspecLockSha256": "f081df3a5ed34db547331955fe48cfb69bc2eaa2148734713fa2c7ecb9da0ef3",
+  "mavenRuntimeInventorySha256": "54ca311e349f78bc8b1762427e504829557402d34b5d109e83c2bfd6da4f36c8",
+  "flutter": "3.50.4",
+  "flutterRevision": "fd84ba6db81a704a5cc59ea539c3ecc244c930b3",
+  "engineRevision": "9cd60c2018612c4602571f959abc20236181c996",
+  "dartVersion": "3.14.4",
+  "bundletoolSha256": "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29",
+  "artifacts": {
+    "release": {
+      "run": 52034207744,
+      "id": 17945708461,
+      "name": "planner-release-QA-DO-NOT-UPLOAD",
+      "digest": "sha256:657220cc04f07cef0671baf1f2de412d88487771435545b8714d74cc0d19879e",
+      "expired": false,
+      "expires_at": "2027-03-27T00:52:17Z",
+      "workflow_run": {
+        "id": 52034207744,
+        "repository_id": 1486783743,
+        "head_repository_id": 1486783743,
+        "head_branch": "feature/android-phase3-device-qa",
+        "head_sha": "4f48c38f182ef24b2e925a068efc873e77e8e1fb"
+      }
+    },
+    "runtime4": {
+      "run": 52034207744,
+      "id": 17946126327,
+      "name": "planner-release-runtime-4096",
+      "digest": "sha256:1e472f838095b7dba9a5ebfaba763bfb21a9ac61154376f73fda75319bd0255f",
+      "expired": false,
+      "expires_at": "2027-03-27T00:52:17Z",
+      "workflow_run": {
+        "id": 52034207744,
+        "repository_id": 1486783743,
+        "head_repository_id": 1486783743,
+        "head_branch": "feature/android-phase3-device-qa",
+        "head_sha": "4f48c38f182ef24b2e925a068efc873e77e8e1fb"
+      }
+    },
+    "runtime16": {
+      "run": 52034207744,
+      "id": 17945812493,
+      "name": "planner-release-runtime-16384",
+      "digest": "sha256:bb57731941c85b72e09385dfee5850fc8f24eea64947c23d78754b8fd5e89233",
+      "expired": false,
+      "expires_at": "2027-03-27T00:52:17Z",
+      "workflow_run": {
+        "id": 52034207744,
+        "repository_id": 1486783743,
+        "head_repository_id": 1486783743,
+        "head_branch": "feature/android-phase3-device-qa",
+        "head_sha": "4f48c38f182ef24b2e925a068efc873e77e8e1fb"
+      }
+    },
+    "upgrade": {
+      "run": 52034207763,
+      "id": 17946326677,
+      "name": "planner-android-upgrade-qa",
+      "digest": "sha256:825717feafaf7efe5719920c72101f9ae5ed4cda0b9df3387371e3aae14cd9b4",
+      "expired": false,
+      "expires_at": "2027-03-27T00:52:17Z",
+      "workflow_run": {
+        "id": 52034207763,
+        "repository_id": 1486783743,
+        "head_repository_id": 1486783743,
+        "head_branch": "feature/android-phase3-device-qa",
+        "head_sha": "4f48c38f182ef24b2e925a068efc873e77e8e1fb"
+      }
+    },
+    "emulator": {
+      "run": 52034207763,
+      "id": 17946057939,
+      "name": "planner-android-emulator-qa",
+      "digest": "sha256:181b3409dbd365b5e1c1eb3ef1ca5e5492d8699982e662c6860bbefff658c354",
+      "expired": false,
+      "expires_at": "2027-03-27T00:52:17Z",
+      "workflow_run": {
+        "id": 52034207763,
+        "repository_id": 1486783743,
+        "head_repository_id": 1486783743,
+        "head_branch": "feature/android-phase3-device-qa",
+        "head_sha": "4f48c38f182ef24b2e925a068efc873e77e8e1fb"
+      }
+    },
+    "promotion": {
+      "run": 52034207744,
+      "id": 17945538499,
+      "name": "planner-play-promotion-dry-run-NOT-AN-AAB",
+      "digest": "sha256:1c5271bde3cde74fa64b74d8c4560156bdcc1098180b337db31abff07cce88d6",
+      "expired": false,
+      "expires_at": "2027-03-27T00:52:17Z",
+      "workflow_run": {
+        "id": 52034207744,
+        "repository_id": 1486783743,
+        "head_repository_id": 1486783743,
+        "head_branch": "feature/android-phase3-device-qa",
+        "head_sha": "4f48c38f182ef24b2e925a068efc873e77e8e1fb"
+      }
+    }
+  },
+  "checks": {
+    "androidFlutterTestsPassed": 143,
+    "migrationTestsIncluded": 12,
+    "nativeTestsPerRun": 34,
+    "nativeApi34Completed": true,
+    "debugCompatibilityApis": [
+      30,
+      35,
+      36
+    ],
+    "releaseApi36Page4096": "passed",
+    "releaseApi35Page16384": "passed",
+    "stressApi30Page4096": "passed",
+    "stressApi35Page16384": "passed",
+    "stressApi36Page4096": "passed",
+    "debugInPlaceSameVersionUpgrade": "passed",
+    "swiftShared": "cancelled",
+    "playUpload": "skipped",
+    "physicalDevice": "not run",
+    "playSignedHigherCodeUpdate": "not run"
+  },
+  "status": "physical-qa-only-not-production",
+  "limitations": [
+    "Latest exact release runtime tested on API 35 and 36 only; wider min-API emulator campaigns from prior commits are historical.",
+    "QA certificate is disposable and key unavailable; confirm package registration/signing before certified-device sideload; no guaranteed upgrade from older QA-signed APK or to Play-signed APK.",
+    "No real phone or Play-signed upgrade performed."
+  ]
+}

@@ -141,7 +141,7 @@ struct PlannerWidgetView: View {
 }
 
 struct PlannerWidget: Widget {
-    let kind = "PlannerWidget" // must match HomeWidget.updateWidget(iOSName:)
+    let kind = "PlannerWidget" // must match Runner WidgetCenter reload kind
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: PlannerProvider()) { entry in
