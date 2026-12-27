@@ -56,19 +56,46 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Record available Android 17 SDK packages
+      - name: Discover API 37 Android system images from installed SDK manager
+        id: image
         run: |
+          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/runtime37"
-          sdkmanager --list 2>&1 > "$RUNNER_TEMP/runtime37/sdkmanager-list.txt" || true
-          grep -E "android-37|android-CinnamonBun|android-CANARY" "$RUNNER_TEMP/runtime37/sdkmanager-list.txt" || true
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          sdkmanager="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+          test -x "$sdkmanager"
+          for channel in stable canary; do
+            if [[ "$channel" == stable ]]; then index=0; else index=3; fi
+            "$sdkmanager" --list --channel="$index" > "$RUNNER_TEMP/runtime37/sdk-list-$channel.txt" 2>&1
+            match="$(python3 - "$RUNNER_TEMP/runtime37/sdk-list-$channel.txt" <<'PY2'
+          import re, sys
+          text=open(sys.argv[1]).read()
+          found=set(re.findall(r"system-images;(android-37(?:[.][0-9]+)?);(google_apis|default);x86_64(?=\s|\|)", text))
+          if found:
+              platform,target=sorted(found, key=lambda x: (x[0]!="android-37",x[1]!="google_apis",x[0]))[0]
+              print(platform.removeprefix("android-")+" "+target)
+          PY2
+            )"
+            if [[ -n "$match" ]]; then
+              read -r level target <<< "$match"
+              echo "level=$level" >> "$GITHUB_OUTPUT"
+              echo "target=$target" >> "$GITHUB_OUTPUT"
+              echo "channel=$channel" >> "$GITHUB_OUTPUT"
+              echo "Selected API $level / $target / $channel; runtime must report SDK 37."
+              exit 0
+            fi
+          done
+          echo "::error::No API 37 x86_64 phone system image available from SDK manager stable or canary channels; application not tested."
+          exit 1
       - name: Run the unchanged release APK on real API 37 emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           # Runtime only: use available platform tooling, but explicitly boot API 37.
           api-level: 36
-          system-image-api-level: 37
+          system-image-api-level: ${{ steps.image.outputs.level }}
           arch: x86_64
-          target: google_apis
+          target: ${{ steps.image.outputs.target }}
+          channel: ${{ steps.image.outputs.channel }}
           ram-size: 4096M
           disable-animations: true
           emulator-boot-timeout: 600
