@@ -62,6 +62,7 @@ class EvidenceTests(unittest.TestCase):
             result = [{"type": "testStart", "test": {"id": i}} for i in range(144)]
             result += [{"type": "testDone", "testID": i, "result": "success",
                         "hidden": i == 0, "skipped": False} for i in range(144)]
+            result.insert(5, [{"event": "test.startedProcess", "params": {"vmServiceUri": None}}])
             result += [{"type": "done", "success": True}]
             def run(events):
                 path.write_text("\n".join(json.dumps(e) for e in events))
@@ -72,7 +73,9 @@ class EvidenceTests(unittest.TestCase):
                         result[:-2]+[dict(result[-2], result="failure")]+result[-1:],
                         result[:-2]+[dict(result[-2], hidden=True)]+result[-1:],
                         result[:-1]+[{"type": "done", "success": None}],
-                        result+[result[-2]]):
+                        result+[result[-2]],
+                        [[{"event": "unexpected", "params": {}}]]+result,
+                        result[:-1]+[{"type": "error"}]+result[-1:]):
                 with self.subTest(case=len(bad)), self.assertRaises(ValueError):
                     run(bad)
 

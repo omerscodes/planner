@@ -52,7 +52,22 @@ def flutter_results(path):
         if not line.strip():
             continue
         event = json.loads(line)
+        if terminal is not None:
+            raise ValueError("Unexpected event after terminal Flutter result")
+        # Flutter --machine multiplexes its own process-start envelope with
+        # the Dart test reporter. These envelopes do not represent test cases.
+        if isinstance(event, list):
+            if (not event or any(not isinstance(item, dict) or
+                                 item.get("event") != "test.startedProcess" or
+                                 not isinstance(item.get("params"), dict)
+                                 for item in event)):
+                raise ValueError("Unrecognized Flutter machine event envelope")
+            continue
+        if not isinstance(event, dict):
+            raise ValueError("Invalid Flutter test event")
         kind = event.get("type")
+        if kind == "error":
+            raise ValueError("Flutter test emitted an uncaught error")
         if kind == "testStart":
             t = event["test"]
             if t["id"] in tests:
