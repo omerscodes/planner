@@ -56,10 +56,17 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Record available Android 17 SDK packages
+        run: |
+          mkdir -p "$RUNNER_TEMP/runtime37"
+          sdkmanager --list 2>&1 > "$RUNNER_TEMP/runtime37/sdkmanager-list.txt" || true
+          grep -E "android-37|android-CinnamonBun|android-CANARY" "$RUNNER_TEMP/runtime37/sdkmanager-list.txt" || true
       - name: Run the unchanged release APK on real API 37 emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
-          api-level: 37
+          # Runtime only: use available platform tooling, but explicitly boot API 37.
+          api-level: 36
+          system-image-api-level: 37
           arch: x86_64
           target: google_apis
           ram-size: 4096M
