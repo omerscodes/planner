@@ -46,6 +46,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/runtime37"
           adb shell getprop > "$RUNNER_TEMP/runtime37/device-properties.txt"
+          adb shell df -h /data | tee "$RUNNER_TEMP/runtime37/data-free-space.txt"
           page="$(PYTHONPATH="$RUNNER_TEMP/qa-source/tool" python3 -c 'from android_release_runtime import read_page_size; print(read_page_size())')"
           test "$page" = 4096 || test "$page" = 16384
           python3 "$RUNNER_TEMP/qa-source/tool/android_release_runtime.py" "$RUNNER_TEMP/runtime37" "$RUNNER_TEMP/verified-qa/Planner_S24_Ultra_QA_DO_NOT_UPLOAD.apk" "$page" --api 37
@@ -97,6 +98,7 @@ jobs:
           target: ${{ steps.image.outputs.target }}
           channel: ${{ steps.image.outputs.channel }}
           ram-size: 4096M
+          disk-size: 8192M
           disable-animations: true
           emulator-boot-timeout: 600
           script: bash "$RUNNER_TEMP/run_android17.sh"
