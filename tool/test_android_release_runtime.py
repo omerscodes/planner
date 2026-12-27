@@ -1,8 +1,12 @@
 """Regression tests for the real-device release UI selectors."""
 import unittest
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-from android_release_runtime import PACKAGE, TASK, bounds, checkbox_for, find_label, notification_permission_required, parse_kernel_page_size
+from android_release_runtime import PACKAGE, TASK, bounds, checkbox_for, find_label, notification_permission_required, parse_kernel_page_size, wait_for_package_service, ReleaseRuntime
 
 
 def fixture():
@@ -50,6 +54,41 @@ class RuntimeSelectorsTest(unittest.TestCase):
     def test_missing_task_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "Task not visible"):
             checkbox_for(fixture(), "Not in the app")
+
+
+class EmulatorPreflightTest(unittest.TestCase):
+    @staticmethod
+    def healthy_sample(pid):
+        return [subprocess.CompletedProcess([], 0, b"1\n", b""),
+                subprocess.CompletedProcess([], 0, str(pid).encode(), b""),
+                subprocess.CompletedProcess([], 0, b"package:/system/framework/framework-res.apk", b"")]
+
+    def test_requires_same_pid_three_times(self):
+        samples = self.healthy_sample(100) + self.healthy_sample(101) * 3
+        with patch("android_release_runtime.adb", side_effect=samples) as adb, \
+             patch("android_release_runtime.time.sleep"):
+            self.assertEqual(wait_for_package_service(), "101")
+        self.assertEqual(adb.call_count, 12)
+
+    def test_broken_package_service_fails_without_install(self):
+        bad = self.healthy_sample(100)
+        bad[-1] = subprocess.CompletedProcess([], 1, b"", b"Broken pipe (32)")
+        with patch("android_release_runtime.adb", side_effect=bad) as adb, \
+             patch("android_release_runtime.time.monotonic", side_effect=[0, 0, 100]), \
+             patch("android_release_runtime.time.sleep"):
+            with self.assertRaisesRegex(RuntimeError, "Emulator infrastructure"):
+                wait_for_package_service()
+        self.assertEqual(adb.call_count, 3)
+
+    def test_failed_install_output_is_preserved(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runtime = ReleaseRuntime(root, root/"fixture.apk", 16384)
+            result = subprocess.CompletedProcess([], 1, b"Installing...\n", b"Broken pipe (32)")
+            with patch("android_release_runtime.adb", return_value=result):
+                with self.assertRaisesRegex(RuntimeError, "Broken pipe"):
+                    runtime.command_file("install.txt", "install", "-r", "fixture.apk")
+            self.assertIn(b"Broken pipe", (root/"install.txt").read_bytes())
 
 
 if __name__ == "__main__":

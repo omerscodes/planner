@@ -28,24 +28,48 @@ def ancestor(old, new):
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
 
 
+def candidate_ids(head):
+    """Search all pages, not just the newest 100 APKs or the current branch.
+
+    Stop as soon as resolve finds an eligible completed ancestor. The API pages
+    are newest first; sorting each page makes the selection deterministic.
+    A legacy RC1 run is a final fallback, never a waiver of eligibility.
+    """
+    seen = set()
+    page = 1
+    while True:
+        data = api(f"actions/artifacts?name=planner-debug-apk&per_page=100&page={page}")
+        rows = data["artifacts"]
+        for artifact in sorted(rows, key=lambda a: a["created_at"], reverse=True):
+            run = artifact.get("workflow_run") or {}
+            sha = run.get("head_sha")
+            ident = run.get("id")
+            if (artifact.get("expired") is not False or not isinstance(ident, int) or
+                    ident in seen or not isinstance(sha, str) or
+                    not re.fullmatch(r"[0-9a-f]{40}", sha) or
+                    sha == head or not ancestor(sha, head)):
+                continue
+            seen.add(ident)
+            yield ident
+        if len(rows) < 100:
+            break
+        page += 1
+    if 52034207763 not in seen:
+        yield 52034207763
+
+
 def resolve(requested="", exact=False):
     head = os.environ["GITHUB_SHA"]
     if subprocess.check_output(["git", "rev-parse", "HEAD"]).decode().strip() != head:
         raise ValueError("CI checkout does not match source SHA")
+    if exact and not requested:
+        raise ValueError("Exact-source reuse requires an explicit producer run ID")
     if requested:
         if not re.fullmatch(r"[0-9]+", requested):
             raise ValueError("Invalid requested run ID")
         ids = [int(requested)]
     else:
-        data = api("actions/artifacts?name=planner-debug-apk&per_page=100")
-        rows = sorted(data["artifacts"], key=lambda a: a["created_at"], reverse=True)
-        ids = list(dict.fromkeys(a["workflow_run"]["id"] for a in rows
-                                 if not a["expired"] and a.get("workflow_run")
-                                 and a["workflow_run"].get("head_sha") != head
-                                 and ancestor(a["workflow_run"].get("head_sha", ""), head)))
-        # Known verified physical-QA baseline; still validate its provenance and availability.
-        if 52034207763 not in ids:
-            ids.append(52034207763)
+        ids = candidate_ids(head)
     for ident in ids:
         if str(ident) == os.environ["GITHUB_RUN_ID"]:
             continue

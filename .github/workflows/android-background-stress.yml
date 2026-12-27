@@ -98,14 +98,17 @@ jobs:
           path: |
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-planner-gradle-stress-${{ hashFiles('tool/bootstrap_android.py','pubspec.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-planner-gradle-v2-${{ hashFiles('tool/bootstrap_android.py', 'pubspec.lock', 'docs/ANDROID_DEPENDENCY_INVENTORY.json') }}-stress
           restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-planner-gradle-v2-${{ hashFiles('tool/bootstrap_android.py', 'pubspec.lock', 'docs/ANDROID_DEPENDENCY_INVENTORY.json') }}-
             ${{ runner.os }}-planner-gradle-v1-
             ${{ runner.os }}-planner-release-gradle-
+            ${{ runner.os }}-planner-gradle-stress-
+
       - name: Generate locked Flutter project and copy QA-only tests
         if: env.REUSE_RUN == ''
         run: |
-          flutter create --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/stress-app"
+          flutter create --no-pub --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/stress-app"
           python3 tool/bootstrap_android.py . "$RUNNER_TEMP/stress-app"
           cp qa/android/PlannerBackgroundStressTest.kt "$RUNNER_TEMP/stress-app/android/app/src/androidTest/kotlin/com/planner/app/"
           mkdir -p "$RUNNER_TEMP/stress-app/android/app/src/debug/kotlin/com/planner/app"

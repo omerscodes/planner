@@ -73,23 +73,20 @@ jobs:
 
       - name: Generate a fresh Flutter project and merge Planner into it
         run: |
-          flutter create --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/planner_app"
+          flutter create --no-pub --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/planner_app"
           python3 "$SRC/tool/bootstrap_android.py" "$SRC" "$RUNNER_TEMP/planner_app"
-
-      - name: Derive Gradle cache key
-        id: gradle-key
-        working-directory: ${{ runner.temp }}/planner_app
-        run: |
-          fingerprint=$( (flutter --version --machine; cat android/gradle/wrapper/gradle-wrapper.properties; cat android/settings.gradle*; cat android/app/build.gradle*) | sha256sum | cut -d' ' -f1)
-          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-planner-gradle-v1-${{ steps.gradle-key.outputs.fingerprint }}
-          restore-keys: ${{ runner.os }}-planner-gradle-v1-
+          key: ${{ runner.os }}-${{ runner.arch }}-planner-gradle-v2-${{ hashFiles('tool/bootstrap_android.py', 'pubspec.lock', 'docs/ANDROID_DEPENDENCY_INVENTORY.json') }}-debug
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-planner-gradle-v2-${{ hashFiles('tool/bootstrap_android.py', 'pubspec.lock', 'docs/ANDROID_DEPENDENCY_INVENTORY.json') }}-
+            ${{ runner.os }}-planner-gradle-v1-
+            ${{ runner.os }}-planner-release-gradle-
+            ${{ runner.os }}-planner-gradle-stress-
 
       - name: Pub get
         working-directory: ${{ runner.temp }}/planner_app
@@ -308,7 +305,7 @@ jobs:
   swift-shared:
     needs: scope
     if: needs.scope.outputs.swift == 'true'
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -325,11 +322,14 @@ jobs:
           fi
           echo "SRC=$(cd "$SRC" && pwd)" >> "$GITHUB_ENV"
 
-      - name: Compile and run the shared Swift state check
+      # The standalone Foundation contract has no Apple SDK dependencies.
+      # This is not an iOS/Xcode/widget integration test.
+      - name: Compile and run the shared Swift state check on Linux
         run: |
           mkdir -p "$RUNNER_TEMP/sw"
           cp "$SRC/ios/Shared/PlannerState.swift" "$RUNNER_TEMP/sw/PlannerState.swift"
           cp "$SRC/ci/decode_check.swift" "$RUNNER_TEMP/sw/main.swift"
+          swiftc --version
           swiftc -o "$RUNNER_TEMP/sw/decode_check" "$RUNNER_TEMP/sw/PlannerState.swift" "$RUNNER_TEMP/sw/main.swift"
           "$RUNNER_TEMP/sw/decode_check"
 

@@ -83,17 +83,20 @@ jobs:
           path: |
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-planner-release-gradle-${{ hashFiles('tool/bootstrap_android.py', 'pubspec.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-planner-gradle-v2-${{ hashFiles('tool/bootstrap_android.py', 'pubspec.lock', 'docs/ANDROID_DEPENDENCY_INVENTORY.json') }}-release
           restore-keys: |
-            ${{ runner.os }}-planner-release-gradle-
+            ${{ runner.os }}-${{ runner.arch }}-planner-gradle-v2-${{ hashFiles('tool/bootstrap_android.py', 'pubspec.lock', 'docs/ANDROID_DEPENDENCY_INVENTORY.json') }}-
             ${{ runner.os }}-planner-gradle-v1-
+            ${{ runner.os }}-planner-release-gradle-
+            ${{ runner.os }}-planner-gradle-stress-
+
       - name: Release audit and runtime harness regression tests
         run: |
           python3 -B -m unittest discover -s tool -p 'test_*.py'
           python3 -B -m unittest discover -s store/google-play -p 'test_play_publication_preflight.py' 
       - name: Generate release project and resolve dependencies
         run: |
-          flutter create --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/planner-release"
+          flutter create --no-pub --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/planner-release"
           python3 tool/bootstrap_android.py . "$RUNNER_TEMP/planner-release"
           cd "$RUNNER_TEMP/planner-release"
           test -s "$GITHUB_WORKSPACE/pubspec.lock"
