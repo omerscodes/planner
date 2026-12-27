@@ -1,0 +1,18 @@
+Keep your day in sight with Planner, an offline task manager for everyday lists, priorities and routines.
+
+Organize your day
+Start with Important Tasks, Daily Tasks and Tasks, or create your own lists. Add priorities, tags, due dates and local reminders. Collapse, rename and reorder lists to suit your routine.
+
+Check off tasks at a glance
+Add the Planner widget to your Android home screen to view and complete tasks without opening the app. Enable the optional lock-screen notification card to see tasks and completion status. Expand the card for task actions on supported devices.
+
+Build a daily routine
+Set a daily reset time for recurring lists. Completed tasks become available again at the next reset, and unfinished tasks are retained. Choose whether unfinished items stay in the recurring list or move to Tasks.
+
+Make it yours
+Choose light or dark themes, six accent colours, custom list names, icons and labels. Review completed tasks, restore items and undo a deletion.
+
+Keep your tasks local
+Planner works offline, without an account, advertising or tracking. Tasks and settings stay on your device. Hide task titles on the widget, lock-screen card and reminders when you want extra privacy.
+
+Android controls notification visibility, lock-screen actions and background delivery. Availability varies by device, launcher and security settings; you may need to expand the card or unlock your phone. Reminder delivery may be delayed by system battery settings. No cloud synchronization or account backup is included; clearing app storage or uninstalling removes local data.

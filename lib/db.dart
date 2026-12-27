@@ -2,12 +2,43 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import 'models.dart';
 
+/// An intact but unsupported schema/backup is not corruption. Never reset it.
+class UnsupportedPlannerFormat implements Exception {
+  const UnsupportedPlannerFormat(this.reason);
+  final String reason;
+  @override
+  String toString() => 'UnsupportedPlannerFormat: $reason';
+}
+
 class PlannerDb {
+  static const schemaVersion = 4;
+  static const _categoryV1 = <String>{
+    'id', 'title', 'sortOrder', 'isCollapsed', 'isSystemDefault',
+  };
+  static const _categoryV3 = <String>{
+    'iconId', 'colorId', 'resetHour', 'carryOver',
+  };
+  static const _taskV1 = <String>{
+    'id', 'title', 'categoryId', 'isDone', 'isImportant', 'hasReminder',
+    'hasDate', 'tagLabel', 'createdAt',
+  };
+  static const _taskV2 = <String>{'dueAt', 'reminderAt'};
+  static const _taskV4 = <String>{'revision', 'updatedAt'};
+
+  static Set<String> _categoryColumns(int version) => {
+    ..._categoryV1, if (version >= 3) ..._categoryV3,
+  };
+  static Set<String> _taskColumns(int version) => {
+    ..._taskV1, if (version >= 2) ..._taskV2,
+    if (version >= 4) ..._taskV4,
+  };
+
   PlannerDb({this.path});
 
   /// Override for tests (e.g. inMemoryDatabasePath). Null = the app's default file.
@@ -28,6 +59,9 @@ class PlannerDb {
   String? _filePath;
 
   Future<Database>? _opening;
+  int? _checkpointGeneration;
+  final _slotStats = <String, FileStat>{};
+  Future<void> _checkpointTail = Future.value();
 
   Future<Database> get _database {
     final open = _db;
@@ -49,6 +83,7 @@ class PlannerDb {
     try {
       d = await _open(file);
       await _checkIntegrity(d);
+      await _checkSchema(d, schemaVersion);
       await _restoreIfEmpty(d, file);
       return d;
     } catch (e) {
@@ -61,6 +96,7 @@ class PlannerDb {
       final recovered = await _open(file);
       try {
         await _checkIntegrity(recovered);
+        await _checkSchema(recovered, schemaVersion);
         await _restoreIfEmpty(recovered, file);
         return recovered;
       } catch (_) {
@@ -72,9 +108,38 @@ class PlannerDb {
 
   Future<void> _checkIntegrity(Database d) async {
     final rows = await d.rawQuery('PRAGMA quick_check(1)');
-    final result = rows.isEmpty ? 'ok' : '${rows.first.values.first}';
+    if (rows.isEmpty || rows.first.values.isEmpty) {
+      throw StateError('SQLite integrity result unavailable');
+    }
+    final result = '${rows.first.values.first}';
     if (result != 'ok') {
       throw const FormatException('database disk image is malformed');
+    }
+  }
+
+  // Check the known shape before any migration or mutation. An unexpected
+  // column must not be silently erased by INSERT OR REPLACE during a downgrade
+  // or an incorrectly versioned future schema. Unrelated SQLite system tables
+  // and indexes are left alone.
+  Future<void> _checkSchema(DatabaseExecutor d, int version) async {
+    if (version < 1 || version > schemaVersion) {
+      throw const UnsupportedPlannerFormat('database schema version');
+    }
+    final expected = <String, Set<String>>{
+      'categories': _categoryColumns(version),
+      'tasks': _taskColumns(version),
+      'meta': {'key', 'value'},
+    };
+    for (final table in expected.entries) {
+      final rows = await d.rawQuery('PRAGMA table_info(${table.key})');
+      final names = rows.map((row) => row['name']).toSet();
+      final pk = table.key == 'meta' ? 'key' : 'id';
+      if (names.length != table.value.length ||
+          !names.containsAll(table.value) ||
+          rows.where((r) => r['name'] == pk && r['pk'] == 1).length != 1 ||
+          rows.where((r) => (r['pk'] as int) > 0).length != 1) {
+        throw UnsupportedPlannerFormat('unexpected ${table.key} schema');
+      }
     }
   }
 
@@ -137,21 +202,53 @@ class PlannerDb {
   Future<void> close() async {
     final opening = _opening;
     if (opening != null) await opening;
+    await _checkpointTail;
     final current = _db;
     _db = null;
+    _checkpointGeneration = null;
+    _slotStats.clear();
     await current?.close();
   }
 
   /// Save a consistent local checkpoint to one of two independently replaced slots.
-  Future<void> checkpoint() async {
+  Future<void> checkpoint() {
+    // One private writer; serialize overlapping requests and only advance the
+    // generation after a successful flushed, atomic replacement.
+    final run = _checkpointTail.then((_) => _writeCheckpoint());
+    _checkpointTail = run.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return run;
+  }
+
+  Future<void> _writeCheckpoint() async {
     final d = await _database;
     final file = _filePath;
     if (file == null || file == inMemoryDatabasePath) return;
-    final previous = await _readBackups(file);
-    final generation = previous.isEmpty ? 1 : previous.first.generation + 1;
+    // Re-scan only if a slot has appeared or changed outside the private
+    // checkpoint writer. A normal task edit avoids re-parsing full backups.
+    var scan = _checkpointGeneration == null;
+    for (var slot = 0; slot < 2; slot++) {
+      final name = '$file.backup.$slot.json';
+      final stat = await File(name).stat();
+      final prior = _slotStats[name];
+      if (prior == null || stat.type != prior.type || stat.size != prior.size ||
+          stat.modified != prior.modified || stat.changed != prior.changed) {
+        scan = true;
+      }
+    }
+    if (scan) {
+      final previous = await _readBackups(file);
+      _checkpointGeneration = math.max(
+          _checkpointGeneration ?? 0, previous.isEmpty ? 0 : previous.first.generation);
+      for (var slot = 0; slot < 2; slot++) {
+        final name = '$file.backup.$slot.json';
+        _slotStats[name] = await File(name).stat();
+      }
+    }
+    final generation = _checkpointGeneration! + 1;
     final data = await d.transaction((txn) async {
       return {
         'format': 1,
+        'schemaVersion': schemaVersion,
         'generation': generation,
         'categories': await txn.query('categories'),
         'tasks': await txn.query('tasks'),
@@ -159,25 +256,40 @@ class PlannerDb {
       };
     });
     // Never checkpoint a half-initialized database.
-    if (_Backup.parse(data) == null) return;
+    if (_Backup.parse(data) == null) {
+      throw const FormatException('Checkpoint validation failed');
+    }
     final destination = '$file.backup.${generation % 2}.json';
     final temporary = File('$destination.tmp');
-    await temporary.writeAsString(jsonEncode(data), flush: true);
+    final payload = jsonEncode(data);
+    await temporary.writeAsString(jsonEncode({
+      'format': 2,
+      'payload': payload,
+      'sha256': sha256.convert(utf8.encode(payload)).toString(),
+    }), flush: true);
     await temporary.rename(destination);
+    _checkpointGeneration = generation;
+    _slotStats[destination] = await File(destination).stat();
+  }
+
+  Future<_Backup?> _readBackupSlot(File candidate) async {
+    if (!await candidate.exists()) return null;
+    // I/O denial and unknown but readable formats are not evidence of damage.
+    // Leave those files intact and report failure rather than overwriting.
+    final raw = await candidate.readAsString();
+    try {
+      return _Backup.parse(jsonDecode(raw));
+    } on FormatException {
+      return null; // invalid JSON in a known slot
+    }
   }
 
   Future<List<_Backup>> _readBackups(String file) async {
     if (file == inMemoryDatabasePath) return [];
     final valid = <_Backup>[];
     for (var slot = 0; slot < 2; slot++) {
-      final candidate = File('$file.backup.$slot.json');
-      if (!await candidate.exists()) continue;
-      try {
-        final backup = _Backup.parse(jsonDecode(await candidate.readAsString()));
-        if (backup != null) valid.add(backup);
-      } catch (_) {
-        // An unreadable checkpoint cannot replace a healthy database.
-      }
+      final backup = await _readBackupSlot(File('$file.backup.$slot.json'));
+      if (backup != null) valid.add(backup);
     }
     valid.sort((a, b) => b.generation.compareTo(a.generation));
     return valid;
@@ -186,7 +298,7 @@ class PlannerDb {
   Future<void> _restoreIfEmpty(Database d, String file) async {
     if (file == inMemoryDatabasePath) return;
     // A normal existing database always wins over checkpoints.
-    if ((await d.query('meta', where: 'key = ?', whereArgs: ['seeded'])).isNotEmpty ||
+    if ((await d.query('meta', limit: 1)).isNotEmpty ||
         (await d.query('tasks', limit: 1)).isNotEmpty ||
         (await d.query('categories', limit: 1)).isNotEmpty) return;
     final backups = await _readBackups(file);
@@ -212,15 +324,21 @@ class PlannerDb {
     return openDatabase(
       dbPath,
       singleInstance: path == null,
-      version: 4,
+      version: schemaVersion,
+      onDowngrade: (d, oldV, newV) async {
+        throw const UnsupportedPlannerFormat('newer database; install a compatible version');
+      },
+      // sqflite runs version-change callbacks in its own transaction. Validate
+      // pre/post shape inside that transaction; an exception rolls back DDL,
+      // data updates and SQLite user_version together.
       onUpgrade: (d, oldV, newV) async {
+        if (newV != schemaVersion || oldV < 1 || oldV >= newV) {
+          throw const UnsupportedPlannerFormat('unknown migration path');
+        }
+        await _checkSchema(d, oldV);
         if (oldV < 2) {
           await d.execute('ALTER TABLE tasks ADD COLUMN dueAt TEXT');
           await d.execute('ALTER TABLE tasks ADD COLUMN reminderAt TEXT');
-        }
-        if (oldV < 4) {
-          await d.execute('ALTER TABLE tasks ADD COLUMN revision INTEGER NOT NULL DEFAULT 0');
-          await d.execute('ALTER TABLE tasks ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0');
         }
         if (oldV < 3) {
           await d.execute('ALTER TABLE categories ADD COLUMN iconId TEXT');
@@ -229,6 +347,11 @@ class PlannerDb {
           await d.execute('ALTER TABLE categories ADD COLUMN carryOver INTEGER NOT NULL DEFAULT 1');
           await d.execute("UPDATE categories SET iconId = CASE id WHEN 'important' THEN 'star' WHEN 'daily' THEN 'sun' WHEN 'tasks' THEN 'list' ELSE 'folder' END, resetHour = CASE id WHEN 'daily' THEN 6 ELSE NULL END");
         }
+        if (oldV < 4) {
+          await d.execute('ALTER TABLE tasks ADD COLUMN revision INTEGER NOT NULL DEFAULT 0');
+          await d.execute('ALTER TABLE tasks ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0');
+        }
+        await _checkSchema(d, newV);
       },
       onCreate: (d, v) async {
         await d.execute('CREATE TABLE categories('
@@ -256,8 +379,8 @@ class PlannerDb {
   Future<void> saveCategories(List<Category> list) async =>
       (await _ops).saveCategories(list);
 
-  Future<void> saveTasks(List<Task> list, {bool keepStamps = false}) async =>
-      (await _ops).saveTasks(list, keepStamps: keepStamps);
+  Future<void> saveTasks(List<Task> list, {bool keepStamps = false}) =>
+      transaction((txn) => txn.saveTasks(list, keepStamps: keepStamps));
 
   Future<void> deleteTask(String id) async =>
       (await _ops).deleteTask(id);
@@ -268,8 +391,14 @@ class PlannerDb {
   Future<void> deleteCategory(String id) async =>
       (await _ops).deleteCategory(id);
 
+  Future<bool> hasAnyMetadata() async =>
+      (await (await _database).query('meta', limit: 1)).isNotEmpty;
+
   Future<String?> getMeta(String key) async =>
       (await _ops).getMeta(key);
+
+  Future<Map<String, String?>> getMetas(Iterable<String> keys) async =>
+      (await _ops).getMetas(keys);
 
   Future<void> setMeta(String key, String value) async =>
       (await _ops).setMeta(key, value);
@@ -282,6 +411,11 @@ class PlannerDb {
       }
     });
   }
+
+  /// Retire receipts left behind by a crash after native acknowledgment.
+  /// Only call with a successfully read native journal; never guess on error.
+  Future<void> pruneNativeReceipts(Set<String> activeIds) =>
+      transaction((txn) => txn.pruneNativeReceipts(activeIds));
 
   /// Runs [action] atomically: if it throws, nothing it wrote is kept.
   ///
@@ -309,6 +443,17 @@ class PlannerTxn {
   Future<List<Task>> tasks() async {
     final rows = await _e.query('tasks', orderBy: 'createdAt ASC, id ASC');
     return rows.map(Task.fromRow).toList();
+  }
+
+  Future<List<Task>> tasksInCategory(String categoryId) async {
+    final rows = await _e.query('tasks', where: 'categoryId = ?',
+        whereArgs: [categoryId], orderBy: 'createdAt ASC, id ASC');
+    return rows.map(Task.fromRow).toList();
+  }
+
+  Future<Task?> task(String id) async {
+    final rows = await _e.query('tasks', where: 'id = ?', whereArgs: [id], limit: 1);
+    return rows.isEmpty ? null : Task.fromRow(rows.single);
   }
 
   Future<void> saveCategories(List<Category> list) async {
@@ -376,6 +521,20 @@ class PlannerTxn {
       where: 'isDone = 1 AND categoryId NOT IN '
           '(SELECT id FROM categories WHERE resetHour IS NOT NULL)');
 
+  Future<void> pruneNativeReceipts(Set<String> activeIds) async {
+    const prefix = 'nativeAction_';
+    final rows = await _e.query('meta', columns: ['key'],
+        where: 'substr(key, 1, ?) = ?', whereArgs: [prefix.length, prefix]);
+    final batch = _e.batch();
+    for (final row in rows) {
+      final key = row['key'] as String;
+      if (!activeIds.contains(key.substring(prefix.length))) {
+        batch.delete('meta', where: 'key = ?', whereArgs: [key]);
+      }
+    }
+    await batch.commit(noResult: true);
+  }
+
   Future<void> deleteMeta(String key) async =>
       _e.delete('meta', where: 'key = ?', whereArgs: [key]);
 
@@ -385,6 +544,22 @@ class PlannerTxn {
   Future<String?> getMeta(String key) async {
     final rows = await _e.query('meta', where: 'key = ?', whereArgs: [key]);
     return rows.isEmpty ? null : rows.first['value'] as String?;
+  }
+
+  Future<Map<String, String?>> getMetas(Iterable<String> keys) async {
+    final ids = keys.toSet().toList();
+    final result = <String, String?>{};
+    // Keep comfortably below SQLite's minimum bind-variable limit.
+    for (var start = 0; start < ids.length; start += 400) {
+      final chunk = ids.skip(start).take(400).toList();
+      final rows = await _e.query('meta',
+          where: 'key IN (${List.filled(chunk.length, '?').join(',')})',
+          whereArgs: chunk);
+      for (final row in rows) {
+        result[row['key'] as String] = row['value'] as String?;
+      }
+    }
+    return result;
   }
 
   Future<void> setMeta(String key, String value) async {
@@ -402,17 +577,42 @@ class _Backup {
 
   static _Backup? parse(Object? raw) {
     try {
-      final json = raw as Map;
+      var json = raw as Map;
+      _checkFormat(json);
+      if (json['format'] == 2) {
+        final payload = json['payload'] as String;
+        final digest = sha256.convert(utf8.encode(payload)).toString();
+        if (json['sha256'] != digest) return null;
+        json = jsonDecode(payload) as Map;
+        _checkFormat(json);
+      }
       if (json['format'] != 1 || json['generation'] is! int ||
           (json['generation'] as int) < 1) return null;
-      final categories = (json['categories'] as List)
-          .map((r) => Category.fromRow(Map<String, Object?>.from(r as Map)).toRow())
-          .toList();
-      final tasks = (json['tasks'] as List)
-          .map((r) => Task.fromRow(Map<String, Object?>.from(r as Map)).toRow())
-          .toList();
+      final categories = (json['categories'] as List).map((r) {
+        final row = Map<String, Object?>.from(r as Map);
+        _checkColumns(row, PlannerDb._categoryColumns(PlannerDb.schemaVersion));
+        // Before category settings were introduced, the v3 database
+        // migration gave built-ins these exact defaults. Explicit null values
+        // written by later versions are intentional and must not be replaced.
+        if (!row.containsKey('iconId')) {
+          row['iconId'] = switch (row['id']) {
+            'important' => 'star', 'daily' => 'sun', 'tasks' => 'list',
+            _ => 'folder',
+          };
+        }
+        if (!row.containsKey('resetHour') && row['id'] == 'daily') {
+          row['resetHour'] = 6;
+        }
+        return Category.fromRow(row).toRow();
+      }).toList();
+      final tasks = (json['tasks'] as List).map((r) {
+        final row = Map<String, Object?>.from(r as Map);
+        _checkColumns(row, PlannerDb._taskColumns(PlannerDb.schemaVersion));
+        return Task.fromRow(row).toRow();
+      }).toList();
       final meta = (json['meta'] as List).map((r) {
-        final row = r as Map;
+        final row = Map<String, Object?>.from(r as Map);
+        _checkColumns(row, {'key', 'value'});
         return <String, Object?>{'key': row['key'] as String,
           'value': row['value'] as String?};
       }).toList();
@@ -425,8 +625,29 @@ class _Backup {
         return null;
       }
       return _Backup(json['generation'] as int, categories, tasks, meta);
+    } on UnsupportedPlannerFormat {
+      rethrow;
     } catch (_) {
       return null;
+    }
+  }
+
+  static void _checkFormat(Map json) {
+    final format = json['format'];
+    if (format is int && format > 2) {
+      throw const UnsupportedPlannerFormat('newer backup encoding');
+    }
+    if (json.containsKey('schemaVersion')) {
+      final version = json['schemaVersion'];
+      if (version is! int || version < 1 || version > PlannerDb.schemaVersion) {
+        throw const UnsupportedPlannerFormat('newer or unknown backup schema');
+      }
+    }
+  }
+
+  static void _checkColumns(Map<String, Object?> row, Set<String> allowed) {
+    if (!allowed.containsAll(row.keys)) {
+      throw const UnsupportedPlannerFormat('unknown backup columns');
     }
   }
 }

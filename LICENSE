@@ -4,7 +4,8 @@ This source code and the Planner application are proprietary. No part of them ma
 be copied, modified, distributed, sublicensed or used to build other products
 without the written permission of the copyright holder.
 
-Third-party components keep their own licenses; see THIRD_PARTY_NOTICES.md.
-
-(To release this as open source instead, replace this file with the text of the
-license you choose, for example MIT or Apache-2.0, and keep THIRD_PARTY_NOTICES.md.)
+These restrictions apply only to Planner-original material in which the
+rights holder has rights. They do not limit any rights granted under the
+separate licenses of third-party components. Third-party copyright and license
+terms are preserved in THIRD_PARTY_NOTICES.md, assets/licenses/ and the
+application’s offline About and licenses screen.

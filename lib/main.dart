@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'palette.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'third_party_licenses.dart';
 import 'ui/home_page.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  registerPlannerLicenses();
   runApp(const PlannerApp());
 }
 
@@ -22,6 +24,7 @@ class PlannerApp extends StatefulWidget {
 class _PlannerAppState extends State<PlannerApp> with WidgetsBindingObserver {
   final store = PlannerStore();
   Timer? _resetTimer;
+  Timer? _nativeSyncTimer;
 
   @override
   void initState() {
@@ -38,6 +41,7 @@ class _PlannerAppState extends State<PlannerApp> with WidgetsBindingObserver {
       unawaited(store.onResume());
     } else {
       _resetTimer?.cancel();
+      _nativeSyncTimer?.cancel();
       // Best effort only; the OS can suspend immediately. Database commits
       // and native journal receipts remain durable independently of this.
       unawaited(store.flush());
@@ -46,6 +50,10 @@ class _PlannerAppState extends State<PlannerApp> with WidgetsBindingObserver {
 
   void _startResetTimer() {
     _resetTimer?.cancel();
+    _nativeSyncTimer?.cancel();
+    _nativeSyncTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      unawaited(store.checkNativeChanges());
+    });
     _resetTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       unawaited(store.checkDailyReset());
     });
@@ -54,6 +62,7 @@ class _PlannerAppState extends State<PlannerApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     _resetTimer?.cancel();
+    _nativeSyncTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     store.dispose();
     super.dispose();

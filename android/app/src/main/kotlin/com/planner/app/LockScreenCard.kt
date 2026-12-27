@@ -19,12 +19,17 @@ import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import org.json.JSONObject
 
 /** Persistent, lock-screen-visible task card (ongoing notification, VISIBILITY_PUBLIC, IMPORTANCE_LOW). */
 object LockScreenCard {
-    const val PAGE_SIZE = 5
-    private const val CHANNEL_ID = "planner_lock_card"
-    private const val NOTIF_ID = 4201
+    const val PAGE_SIZE = 3
+    // Android restricts expanded custom notifications to a compact height.
+    // Use fewer rows at larger text scales rather than clipping controls.
+    fun pageSize(ctx: Context): Int =
+        if (ctx.resources.configuration.fontScale > 1.3f) 2 else PAGE_SIZE
+    const val CHANNEL_ID = "planner_lock_card"
+    const val NOTIF_ID = 4201
     private const val PREFS = "planner_lock"
     private const val KEY_ENABLED = "enabled"
 
@@ -40,20 +45,27 @@ object LockScreenCard {
     fun isEnabled(ctx: Context) = prefs(ctx).getBoolean(KEY_ENABLED, false)
 
     fun enable(ctx: Context) {
-        prefs(ctx).edit().putBoolean(KEY_ENABLED, true).apply()
+        check(prefs(ctx).edit().putBoolean(KEY_ENABLED, true).commit())
         show(ctx)
         PlannerStorage.scheduleResetRefresh(ctx)
     }
 
     fun disable(ctx: Context) {
-        prefs(ctx).edit().putBoolean(KEY_ENABLED, false).apply()
+        check(prefs(ctx).edit().putBoolean(KEY_ENABLED, false).commit())
         NotificationManagerCompat.from(ctx).cancel(NOTIF_ID)
         PlannerStorage.scheduleResetRefresh(ctx)
     }
 
-    fun refresh(ctx: Context) {
-        if (isEnabled(ctx)) show(ctx)
-        PlannerStorage.scheduleResetRefresh(ctx)
+    fun refresh(ctx: Context, state: JSONObject? = PlannerStorage.load(ctx)) {
+        if (isEnabled(ctx)) show(ctx, state)
+    }
+
+    /** SQLite's committed setting wins after interrupted enable/disable. */
+    fun syncEnabled(ctx: Context, enabled: Boolean) {
+        if (enabled != isEnabled(ctx)) {
+            check(prefs(ctx).edit().putBoolean(KEY_ENABLED, enabled).commit())
+        }
+        if (!enabled) NotificationManagerCompat.from(ctx).cancel(NOTIF_ID)
     }
 
     private fun ensureChannel(ctx: Context) {
@@ -79,31 +91,26 @@ object LockScreenCard {
             PendingIntent.getActivity(ctx, 1, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
-    @SuppressLint("MissingPermission")
-    fun show(ctx: Context) {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return
-        ensureChannel(ctx)
-
-        val state = PlannerStorage.load(ctx)
-        val rows = state?.let { PlannerStorage.rows(it) } ?: emptyList()
-        val count = PlannerStorage.pageCount(rows, PAGE_SIZE)
+    /** Used by the posted notification and the emulator's real RemoteViews inflation. */
+    fun buildExpandedViews(ctx: Context, state: JSONObject?,
+                           rows: List<WidgetRow> = state?.let { PlannerStorage.rows(it) } ?: emptyList()): RemoteViews {
+        val empty = state?.optJSONArray("tasks")?.length() == 0
+        val pages = PlannerStorage.pages(if (empty) emptyList() else rows, pageSize(ctx))
+        val count = pages.size
         val page = (state?.optInt("currentPage", 0) ?: 0).coerceIn(0, count - 1)
-        val slice = PlannerStorage.pages(rows, PAGE_SIZE)[page]
-        val tasks = rows.filter { !it.isHeader }
-        val doneCount = tasks.count { it.done }
-
+        val slice = pages[page]
         val big = RemoteViews(ctx.packageName, R.layout.lock_planner)
 
-        for (i in 0 until PAGE_SIZE) {
+        for (i in ROW.indices) {
             val row = slice.getOrNull(i)
             if (row == null) {
+                big.setOnClickPendingIntent(ROW[i], null)
                 big.setViewVisibility(ROW[i], View.GONE)
                 continue
             }
             big.setViewVisibility(ROW[i], View.VISIBLE)
             if (row.isHeader) {
+                big.setOnClickPendingIntent(ROW[i], null)
                 big.setViewVisibility(CHK[i], View.GONE)
                 big.setViewVisibility(TXT[i], View.GONE)
                 big.setViewVisibility(PILL[i], View.VISIBLE)
@@ -129,31 +136,57 @@ object LockScreenCard {
                 big.setTextViewText(TXT[i], text)
                 big.setImageViewResource(CHK[i], if (row.done) R.drawable.ic_lock_check_on else R.drawable.ic_lock_check_off)
                 val id = row.taskId.orEmpty()
-                big.setOnClickPendingIntent(
-                    CHK[i],
-                    broadcast(ctx, PlannerActionReceiver.ACTION_TOGGLE, "toggle/$id") {
-                        putExtra(PlannerActionReceiver.EXTRA_TASK_ID, id)
-                    },
-                )
+                val pending = broadcast(ctx, PlannerActionReceiver.ACTION_TOGGLE, "toggle/$id") {
+                    putExtra(PlannerActionReceiver.EXTRA_TASK_ID, id)
+                }
+                big.setOnClickPendingIntent(ROW[i], pending)
+                big.setOnClickPendingIntent(CHK[i], pending)
+                big.setOnClickPendingIntent(TXT[i], pending)
+                big.setContentDescription(CHK[i],
+                    "${if (row.done) "Mark incomplete" else "Mark complete"}: ${row.title}, row ${i + 1}")
             }
         }
 
-        if (state == null) {
+        if (state == null || empty) {
             big.setViewVisibility(ROW[0], View.VISIBLE)
             big.setViewVisibility(CHK[0], View.GONE)
+            big.setViewVisibility(PILL[0], View.GONE)
             big.setViewVisibility(DIV[0], View.GONE)
             big.setViewVisibility(TXT[0], View.VISIBLE)
-            big.setTextViewText(TXT[0], "Open Planner to get started")
+            big.setTextViewText(TXT[0], if (empty) "No tasks yet. Open Planner to add one." else "Open Planner to get started")
         }
 
         big.setTextViewText(R.id.ltitle, PlannerStorage.title(state))
         big.setTextViewText(R.id.lpage, "${page + 1}/$count")
+        big.setContentDescription(R.id.lpage, "Page ${page + 1} of $count")
+        big.setContentDescription(R.id.lnext, "Next page, page ${page + 1} of $count")
+        big.setContentDescription(R.id.lmanage, if (empty) "No tasks yet. Open Planner to add one." else "Manage tasks in Planner")
         big.setOnClickPendingIntent(R.id.lnext, broadcast(ctx, PlannerActionReceiver.ACTION_LOCK_NEXT, "next"))
-        openApp(ctx)?.let { big.setOnClickPendingIntent(R.id.lmanage, it) }
+        openApp(ctx)?.let {
+            big.setOnClickPendingIntent(R.id.lmanage, it)
+        }
+
+        return big
+    }
+
+    @SuppressLint("MissingPermission")
+    fun show(ctx: Context, state: JSONObject? = PlannerStorage.load(ctx)) {
+        if (!isEnabled(ctx)) return
+        ensureChannel(ctx)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+
+        val rows = state?.let { PlannerStorage.rows(it) } ?: emptyList()
+        // The summary is for all tasks, even when a list is collapsed.
+        val tasks = state?.optJSONArray("tasks")
+        val total = tasks?.length() ?: 0
+        val doneCount = (0 until total).count { tasks!!.getJSONObject(it).optBoolean("isDone") }
+        val big = buildExpandedViews(ctx, state, rows)
 
         val collapsed = RemoteViews(ctx.packageName, R.layout.lock_planner_collapsed)
         collapsed.setTextViewText(R.id.lctitle, PlannerStorage.title(state))
-        collapsed.setTextViewText(R.id.lsummary, "$doneCount of ${tasks.size} done")
+        collapsed.setTextViewText(R.id.lsummary, "$doneCount of $total done")
 
         val notification = NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_planner)

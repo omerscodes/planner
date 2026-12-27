@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:characters/characters.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:planner/db.dart';
 import 'package:planner/models.dart';
 import 'package:planner/reminders.dart';
@@ -14,6 +15,9 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 /// In-memory stand-in for the App Group / SharedPreferences snapshot.
 class FakeBridge extends WidgetSyncBridge {
   String? stored;
+
+  @override
+  bool get usesNativeJournal => false;
 
   @override
   Future<void> init() async {}
@@ -29,13 +33,27 @@ class FakeBridge extends WidgetSyncBridge {
 
 /// Stand-in for Android's persistent journal (it never edits the snapshot).
 class JournalBridge extends FakeBridge {
+  @override
+  bool get usesNativeJournal => true;
+  bool failRead = false;
   final actions = <Map<String, dynamic>>[];
   bool failAck = false;
+  bool failWrite = false;
+  bool preparedPrivacy = false;
+  bool failPrivacyGuard = false;
+
+  @override
+  Future<void> preparePrivateSurfaces() async {
+    if (failPrivacyGuard) throw StateError('Privacy guard interrupted');
+    preparedPrivacy = true;
+  }
   void Function()? duringWrite;
 
   @override
-  Future<List<Map<String, dynamic>>> readNativeActions() async =>
-      actions.map((a) => Map<String, dynamic>.from(a)).toList();
+  Future<List<Map<String, dynamic>>> readNativeActions() async {
+    if (failRead) throw StateError('journal unavailable');
+    return actions.map((a) => Map<String, dynamic>.from(a)).toList();
+  }
 
   @override
   Future<void> acknowledgeNativeActions(List<String> ids) async {
@@ -45,6 +63,7 @@ class JournalBridge extends FakeBridge {
 
   @override
   Future<void> write(String json) async {
+    if (failWrite) throw StateError('snapshot unavailable');
     final hook = duringWrite;
     duringWrite = null;
     hook?.call();
@@ -63,9 +82,13 @@ class FakeReminders extends ReminderBridge {
   final scheduled = <String>[];
   final cancelled = <String>[];
   final lastTitle = <String, String>{}; // text each reminder was last given
+  void Function(String id)? onSchedule;
+  bool failSchedule = false;
 
   @override
   Future<void> schedule(String id, DateTime at, String title) async {
+    if (failSchedule) throw StateError('schedule unavailable');
+    onSchedule?.call(id);
     scheduled.add(id);
     lastTitle[id] = title;
   }
@@ -164,6 +187,76 @@ void main() {
       expect(s.openIn('important'), hasLength(2));
       expect(s.openIn('daily'), hasLength(4));
       expect(s.openIn('tasks'), hasLength(5));
+    });
+
+    test('core task operations and lock-card preference do not request notification permission', () async {
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('com.planner.app/lockscreen');
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return call.method == 'requestNotifications' ? false : true;
+      });
+      try {
+        final s = await newStore();
+        await s.finishStarterGuide(removeExamples: true);
+        await s.setLockScreen(true);
+        await s.addTask(title: 'Offline task', categoryId: 'tasks',
+            reminderAt: clock.add(const Duration(hours: 1)));
+        final id = s.tasks.single.id;
+        await s.toggleTask(id);
+        await s.toggleTask(id);
+        expect(s.tasks.single.title, 'Offline task');
+        expect(s.tasks.single.reminderAt, isNotNull);
+        final startCalls = calls.where((c) => c.method == 'start');
+        expect(startCalls, isNotEmpty);
+        expect(startCalls.every((c) => c.arguments['requestPermission'] == false), isTrue);
+        expect(calls.where((c) => c.method == 'requestNotifications'), isEmpty);
+        await s.requestNotifications();
+        expect(calls.where((c) => c.method == 'requestNotifications'), hasLength(1));
+        expect(s.tasks.single.id, id);
+        await s.setLockScreen(false);
+        expect(s.lockScreen, isFalse);
+      } finally {
+        messenger.setMockMethodCallHandler(channel, null);
+      }
+    });
+
+    test('starter cleanup preserves edited, completed and personally added tasks', () async {
+      final s = await newStore();
+      expect(s.showStarterGuide, isTrue);
+      await s.updateTask('t_seed_1', title: 'My own project', categoryId: 'important');
+      await s.toggleTask('t_seed_2');
+      await s.addTask(title: 'My real task', categoryId: 'tasks');
+      await s.finishStarterGuide(removeExamples: true);
+      expect(s.showStarterGuide, isFalse);
+      expect(s.tasks.map((t) => t.title), unorderedEquals([
+        'My own project', 'Call the dentist', 'My real task',
+      ]));
+      await s.finishStarterGuide(removeExamples: true);
+      expect(s.tasks, hasLength(3));
+    });
+
+    test('keeping examples only dismisses guidance, not tasks', () async {
+      final s = await newStore();
+      await s.finishStarterGuide(removeExamples: false);
+      expect(s.showStarterGuide, isFalse);
+      expect(s.tasks, hasLength(11));
+    });
+
+    test('bulk clear affects only confirmed IDs still completed and non-recurring', () async {
+      final s = await newStore();
+      await s.toggleTask('t_seed_1');
+      await s.toggleTask('t_seed_3');
+      await s.toggleTask('t_seed_7');
+      final confirmed = {'t_seed_1', 't_seed_3', 't_seed_7'};
+      await s.toggleTask('t_seed_7'); // restored while confirmation open
+      await s.toggleTask('t_seed_2'); // completed after confirmation opened
+      await s.clearCompleted(taskIds: confirmed);
+      expect(s.tasks.any((t) => t.id == 't_seed_1'), isFalse);
+      expect(task(s, 't_seed_3').isDone, isTrue);
+      expect(task(s, 't_seed_7').isDone, isFalse);
+      expect(task(s, 't_seed_2').isDone, isTrue);
     });
 
     test('published snapshot follows the canonical JSON contract', () async {
@@ -492,7 +585,8 @@ void main() {
       expect(text, contains('Tasks: 11 (0 done)'));
       expect(text, contains('Categories: 3'));
       expect(text, contains('Shared snapshot: 11 tasks'));
-      expect(text, contains('Daily Tasks 06:00'));
+      expect(text, contains('Resets: 06:00'));
+      expect(text, isNot(contains('Daily Tasks')));
     });
   });
 
@@ -1036,6 +1130,9 @@ void main() {
       db
         ..failNext = true
         ..failMessage = 'UPDATE args [Secret dentist visit]';
+      // Cross a real reset boundary so the injected transaction failure is
+      // exercised here, rather than being accidentally saved for a later tap.
+      clock = DateTime(2026, 11, 23, 7);
       await s.onResume(); // the daily reset fails: logged, never thrown
       expect(s.ready, isTrue);
 
@@ -1076,6 +1173,42 @@ void main() {
       await s.setHideTaskTitles(false);
       expect(snapOf(b).hideTaskTitles, isFalse);
       expect(snapOf(b).tasks.any((t) => t.title == 'Buy groceries'), isTrue);
+    });
+
+    test('Android redacts labels in the shared copy, without altering the DB', () async {
+      final b = JournalBridge();
+      final s = mk(b, PlannerDb(path: inMemoryDatabasePath));
+      await s.init();
+      await s.setText('appTitle', 'Sensitive heading');
+      await s.addCategory('Sensitive list');
+      await s.setHideTaskTitles(true);
+      final raw = b.stored!;
+      expect(b.preparedPrivacy, isTrue);
+      expect(raw, isNot(contains('Sensitive heading')));
+      expect(raw, isNot(contains('Sensitive list')));
+      expect(raw, isNot(contains('Buy groceries')));
+      expect(snapOf(b).categories.any((c) => c.title == 'List'), isTrue);
+      expect(snapOf(b).tasks.every((t) => t.tagLabel == null), isTrue);
+      expect(s.appTitle, 'Sensitive heading');
+      expect(s.categories.any((c) => c.title == 'Sensitive list'), isTrue);
+      expect(task(s, 't_seed_7').tagLabel, 'Home');
+      await s.setHideTaskTitles(false);
+      expect(jsonDecode(b.stored!)['appTitle'], 'Sensitive heading');
+      expect(snapOf(b).categories.any((c) => c.title == 'Sensitive list'), isTrue);
+      expect(snapOf(b).tasks.any((t) => t.title == 'Buy groceries'), isTrue);
+    });
+
+    test('privacy guard failure does not falsely commit setting', () async {
+      final b = JournalBridge()..failPrivacyGuard = true;
+      final s = mk(b, PlannerDb(path: inMemoryDatabasePath));
+      await s.init();
+      await expectLater(s.setHideTaskTitles(true), throwsStateError);
+      expect(s.hideTaskTitles, isFalse);
+      expect(snapOf(b).hideTaskTitles, isFalse);
+      b.failPrivacyGuard = false;
+      await s.setHideTaskTitles(true);
+      expect(s.hideTaskTitles, isTrue);
+      expect(b.preparedPrivacy, isTrue);
     });
 
     test('the setting survives a restart', () async {
@@ -1146,6 +1279,151 @@ void main() {
     }
     Map<String, dynamic> done(String id, String taskId, bool value) =>
         {'id': id, 'kind': 'done', 'taskId': taskId, 'done': value};
+
+    test('new Android alarm is armed only after canonical snapshot commits', () async {
+      final b = JournalBridge();
+      final r = FakeReminders();
+      final db = PlannerDb(path: inMemoryDatabasePath);
+      clock = DateTime(2026, 11, 22, 10);
+      final s = PlannerStore(db: db, bridge: b, reminders: r, now: () => clock);
+      await s.init();
+      r.onSchedule = (id) {
+        final published = WidgetSyncBridge.parse(b.stored!)!.tasks
+            .firstWhere((t) => t.id == id);
+        expect(published.hasReminder, isTrue);
+        expect(published.isDone, isFalse);
+      };
+      b.failWrite = true;
+      await s.addTask(title: 'Soon', categoryId: 'tasks',
+          reminderAt: clock.add(const Duration(minutes: 1)));
+      expect(r.scheduled, isEmpty);
+      expect(s.operationError, contains('Saved locally'));
+      final id = s.tasks.firstWhere((t) => t.title == 'Soon').id;
+      expect((await db.tasks()).any((t) => t.id == id), isTrue);
+      b.failWrite = false;
+      r.failSchedule = true;
+      await s.checkNativeChanges();
+      expect(r.scheduled, isEmpty);
+      r.failSchedule = false;
+      await s.checkNativeChanges();
+      expect(r.scheduled, [id]);
+      await s.checkNativeChanges();
+      expect(r.scheduled, [id]);
+    });
+
+    test('startup prunes acknowledged receipts, not pending native actions', () async {
+      final db = PlannerDb(path: inMemoryDatabasePath);
+      final b = JournalBridge();
+      final first = make(b, db);
+      await first.init();
+      await db.setMeta('nativeAction_retired', '1');
+      await db.setMeta('nativeAction_pending', '1');
+      await db.setMeta('nativeActionXunrelated', 'keep');
+      b.actions.add(done('pending', 't_seed_3', true));
+      b.failAck = true;
+      final restarted = make(b, db);
+      await restarted.init();
+      expect(await db.getMeta('nativeAction_retired'), isNull);
+      expect(await db.getMeta('nativeAction_pending'), '1');
+      expect(await db.getMeta('nativeActionXunrelated'), 'keep');
+      expect(task(restarted, 't_seed_3').isDone, isFalse);
+      expect(b.actions, hasLength(1));
+    });
+
+    test('queued reorders use displayed IDs after an earlier deletion', () async {
+      final s = make(FakeBridge(), PlannerDb(path: inMemoryDatabasePath));
+      await s.init();
+      await s.addCategory('First custom');
+      await s.addCategory('Second custom');
+      final first = s.categories[3].id;
+      final second = s.categories[4].id;
+      final delete = s.deleteCategory(first);
+      final reorder = s.reorderCategories(4, 0);
+      await Future.wait([delete, reorder]);
+      expect(s.categories.first.id, second);
+      expect(s.categories.any((c) => c.id == first), isFalse);
+      expect(s.categories.map((c) => c.sortOrder), [0, 1, 2, 3]);
+      await s.reorderCategories(99, 0);
+      expect(s.categories.first.id, second);
+    });
+
+    test('disposed store does not notify after a queued write completes', () async {
+      final b = GateBridge();
+      final s = make(b, PlannerDb(path: inMemoryDatabasePath));
+      await s.init();
+      final gate = Completer<void>();
+      b.gate = gate;
+      final save = s.addTask(title: 'Persist even on disposal', categoryId: 'tasks');
+      await b.parked.future;
+      s.dispose();
+      gate.completeError(StateError('late snapshot failure'));
+      await save;
+      await s.flush();
+      // A late lifecycle callback must not start new work.
+      await s.onResume();
+    });
+
+    test('foreground sync drains native actions without a lifecycle transition', () async {
+      final b = JournalBridge();
+      final s = make(b, PlannerDb(path: inMemoryDatabasePath));
+      await s.init();
+      for (var i = 0; i < 20; i++) {
+        b.actions.add(done('rapid-$i', 't_seed_3', i.isEven));
+      }
+      b.actions.add(done('other', 't_seed_7', true));
+      await s.checkNativeChanges();
+      expect(task(s, 't_seed_3').isDone, isFalse);
+      expect(task(s, 't_seed_7').isDone, isTrue);
+      expect(b.actions, isEmpty);
+      expect(jsonDecode(b.stored!)['nativeJournalVersion'], 1);
+    });
+
+    test('journal read failure blocks stale writes; retry preserves all actions', () async {
+      final b = JournalBridge();
+      final s = make(b, PlannerDb(path: inMemoryDatabasePath));
+      await s.init();
+      final original = b.stored;
+      b.actions.add(done('pending', 't_seed_3', true));
+      b.failRead = true;
+      await expectLater(s.addTask(title: 'Must not save', categoryId: 'tasks'),
+          throwsStateError);
+      await s.flush();
+      expect(b.stored, original);
+      expect(s.tasks.any((t) => t.title == 'Must not save'), isFalse);
+      expect(b.actions, hasLength(1));
+      b.failRead = false;
+      await s.checkNativeChanges();
+      expect(task(s, 't_seed_3').isDone, isTrue);
+      expect(b.actions, isEmpty);
+    });
+
+    test('journal-backed snapshot never imports a stale published state', () async {
+      final b = JournalBridge();
+      final db = PlannerDb(path: inMemoryDatabasePath);
+      final s = make(b, db);
+      await s.init();
+      final old = jsonDecode(b.stored!) as Map<String, dynamic>;
+      await s.toggleTask('t_seed_3');
+      // Simulate an interrupted publication whose lastWritten receipt differs.
+      final tasks = old['tasks'] as List;
+      final stale = tasks.firstWhere((t) => t['id'] == 't_seed_3') as Map;
+      stale['revision'] = 9999;
+      stale['isDone'] = false;
+      b.stored = jsonEncode(old);
+      await s.onResume();
+      expect(task(s, 't_seed_3').isDone, isTrue);
+      expect(WidgetSyncBridge.parse(b.stored!)!.tasks
+          .firstWhere((t) => t.id == 't_seed_3').isDone, isTrue);
+    });
+
+    test('concurrent initialization requests share one operation', () async {
+      final b = JournalBridge();
+      final s = make(b, PlannerDb(path: inMemoryDatabasePath));
+      await Future.wait([s.init(), s.init(), s.init()]);
+      expect(s.ready, isTrue);
+      expect(s.tasks, hasLength(11));
+      expect(s.tasks.map((t) => t.id).toSet(), hasLength(11));
+    });
 
     test('tap during publish remains durable until the next reconcile', () async {
       final b = JournalBridge();
@@ -1243,6 +1521,110 @@ void main() {
       expect(jsonDecode(b.stored!)['appTitle'], 'My planner');
     });
 
+    test('app completion at reset boundary belongs to new day', () async {
+      final b = JournalBridge();
+      final s = make(b, PlannerDb(path: inMemoryDatabasePath));
+      await s.init();
+      await s.toggleTask('t_seed_3');
+      clock = DateTime(2026, 11, 23, 6);
+      // The timer has not run yet. A completion must happen after the reset.
+      await s.toggleTask('t_seed_3');
+      expect(task(s, 't_seed_3').isDone, isTrue);
+      await s.checkDailyReset();
+      expect(task(s, 't_seed_3').isDone, isTrue);
+      clock = DateTime(2026, 11, 22, 5);
+      await s.onResume();
+      expect(task(s, 't_seed_3').isDone, isTrue);
+    });
+
+    test('missing first-run marker never reseeds or overwrites user content', () async {
+      final b = JournalBridge();
+      final db = PlannerDb(path: inMemoryDatabasePath);
+      final first = make(b, db);
+      await first.init();
+      await first.updateList('tasks', title: 'My personal list');
+      await first.toggleTask('t_seed_1');
+      await first.addTask(title: 'Keep this', categoryId: 'tasks');
+      await db.transaction((txn) => txn.deleteMeta('seeded'));
+      final restarted = make(b, db);
+      await restarted.init();
+      expect(restarted.ready, isTrue);
+      expect(restarted.tasks, hasLength(12));
+      expect(task(restarted, 't_seed_1').isDone, isTrue);
+      expect(restarted.categories.firstWhere((c) => c.id == 'tasks').title, 'My personal list');
+      expect(restarted.tasks.any((t) => t.title == 'Keep this'), isTrue);
+    });
+
+    test('a missing built-in category is recovered without losing tasks', () async {
+      final b = JournalBridge();
+      final db = PlannerDb(path: inMemoryDatabasePath);
+      final first = make(b, db);
+      await first.init();
+      final count = first.tasks.length;
+      await db.deleteCategory('tasks');
+      final restarted = make(b, db);
+      await restarted.init();
+      expect(restarted.ready, isTrue);
+      expect(restarted.categories.any((c) => c.id == 'tasks' && c.isSystemDefault), isTrue);
+      expect(restarted.tasks, hasLength(count));
+      expect(restarted.recoveries, contains('categories'));
+    });
+
+    test('editing or hiding titles preserves an overdue Android reminder retry', () async {
+      final b = JournalBridge();
+      final r = FakeReminders();
+      final s = PlannerStore(db: PlannerDb(path: inMemoryDatabasePath), bridge: b,
+          reminders: r, now: () => clock);
+      clock = DateTime(2026, 11, 22, 10);
+      await s.init();
+      final at = clock.add(const Duration(minutes: 1));
+      await s.addTask(title: 'Due soon', categoryId: 'tasks', reminderAt: at);
+      final id = s.tasks.firstWhere((t) => t.title == 'Due soon').id;
+      clock = clock.add(const Duration(minutes: 2));
+      await s.setHideTaskTitles(true);
+      await s.updateTask(id, title: 'Changed title', categoryId: 'tasks', reminderAt: at);
+      expect(r.cancelled, isNot(contains(id)));
+      await s.toggleTask(id);
+      expect(r.cancelled, contains(id));
+    });
+
+    test('large task set, mixed app edits and native actions persist across restart', () async {
+      final dir = await Directory.systemTemp.createTemp('planner_stress');
+      addTearDown(() => dir.delete(recursive: true));
+      final db = PlannerDb(path: '${dir.path}/planner.db');
+      final b = JournalBridge();
+      final s = make(b, db);
+      await s.init();
+      final stopwatch = Stopwatch()..start();
+      await db.saveTasks(List.generate(200, (i) => Task(
+          id: 'stress_$i', title: 'Task $i', categoryId: 'tasks',
+          createdAt: clock.add(Duration(seconds: i)))));
+      await s.onResume();
+      for (var i = 0; i < 100; i++) {
+        b.actions.add(done('stress-action-$i', 'stress_$i', true));
+      }
+      b.duringWrite = () => b.actions.add(done('late-stress', 'stress_199', true));
+      await Future.wait([
+        s.setText('appTitle', 'Stress planner'),
+        s.addTask(title: 'App addition while syncing', categoryId: 'tasks'),
+        s.setAccent('violet'),
+      ]);
+      await s.checkNativeChanges();
+      expect(b.actions, isEmpty);
+      await db.close();
+      final reopenedDb = PlannerDb(path: '${dir.path}/planner.db');
+      final restored = make(b, reopenedDb);
+      await restored.init();
+      expect(restored.ready, isTrue);
+      expect(restored.tasks, hasLength(212));
+      expect(restored.tasks.where((t) => t.id.startsWith('stress_') && t.isDone), hasLength(101));
+      expect(restored.appTitle, 'Stress planner');
+      expect(restored.tasks.any((t) => t.title == 'App addition while syncing'), isTrue);
+      await reopenedDb.close();
+      // Observation, not a flaky duration threshold on shared CI hardware.
+      print('Planner stress scenario: ${stopwatch.elapsedMilliseconds} ms');
+    });
+
     test('corrupt database restores full private task data and settings', () async {
       final dir = await Directory.systemTemp.createTemp('planner_backup');
       addTearDown(() => dir.delete(recursive: true));
@@ -1270,6 +1652,33 @@ void main() {
       expect(t.tagLabel, 'Personal');
       expect(t.dueDate, DateTime(2026, 12, 1));
       expect(t.reminderAt, DateTime(2026, 11, 25, 10));
+      await recovered.close();
+    });
+
+    test('valid JSON with a modified checkpoint payload is rejected', () async {
+      final dir = await Directory.systemTemp.createTemp('planner_checksum');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = '${dir.path}/planner.db';
+      final db = PlannerDb(path: file);
+      final a = make(FakeBridge(), db);
+      await a.init();
+      await a.addTask(title: 'Keep this', categoryId: 'tasks');
+      await a.addTask(title: 'Latest change', categoryId: 'tasks');
+      await db.close();
+      final newest = File('$file.backup.1.json');
+      final envelope = jsonDecode(await newest.readAsString()) as Map;
+      expect(envelope['format'], 2);
+      envelope['payload'] = (envelope['payload'] as String)
+          .replaceFirst('Latest change', 'Unexpected alteration');
+      await newest.writeAsString(jsonEncode(envelope));
+      await File(file).writeAsBytes(List<int>.generate(4096, (i) => (i * 7 + 3) % 251));
+      final recovered = PlannerDb(path: file);
+      final b = make(FakeBridge(), recovered);
+      await b.init();
+      expect(recovered.restoredFromBackup, isTrue);
+      expect(b.tasks.any((t) => t.title == 'Keep this'), isTrue);
+      expect(b.tasks.any((t) => t.title == 'Unexpected alteration'), isFalse);
+      expect(b.tasks.any((t) => t.title == 'Latest change'), isFalse);
       await recovered.close();
     });
 
