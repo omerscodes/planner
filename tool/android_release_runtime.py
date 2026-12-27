@@ -86,6 +86,38 @@ def checkbox_for(root, title):
     return max(candidates, key=lambda n: bounds(n)[2])
 
 
+def wait_for_package_service(timeout=90, interval=5):
+    """Wait for actual package-manager readiness before touching the test APK.
+
+    sys.boot_completed alone can become true while system_server is restarting.
+    Require three consecutive healthy samples of the *same* system process.
+    A broken/emulator service is a real infrastructure failure, not a pass.
+    """
+    deadline = time.monotonic() + timeout
+    stable_pid, consecutive = None, 0
+    while time.monotonic() < deadline:
+        try:
+            boot = adb("shell", "getprop", "sys.boot_completed", check=False, timeout=10)
+            pid = adb("shell", "pidof", "system_server", check=False, timeout=10)
+            package = adb("shell", "pm", "path", "android", check=False, timeout=10)
+            value = pid.stdout.strip()
+            healthy = (boot.returncode == pid.returncode == package.returncode == 0
+                       and boot.stdout.strip() == b"1" and value.isdigit()
+                       and package.stdout.strip().startswith(b"package:"))
+            if healthy:
+                consecutive = consecutive + 1 if value == stable_pid else 1
+                stable_pid = value
+                if consecutive >= 3:
+                    print(f"Package service ready; stable system_server PID {value.decode()}", flush=True)
+                    return value.decode()
+            else:
+                stable_pid, consecutive = None, 0
+        except subprocess.TimeoutExpired:
+            stable_pid, consecutive = None, 0
+        time.sleep(interval)
+    raise RuntimeError("Emulator infrastructure: Android package service did not become stable before APK installation")
+
+
 class ReleaseRuntime:
     def __init__(self, out, apk, expected, expected_api=None):
         self.out = out
@@ -98,8 +130,12 @@ class ReleaseRuntime:
                        "expectedPageSize": expected, "taskCompletionPersisted": False}
 
     def command_file(self, name, *args, check=True, timeout=45):
-        result = adb(*args, check=check, timeout=timeout)
+        # Persist the failing command's actual output before propagating failure.
+        result = adb(*args, check=False, timeout=timeout)
         (self.out / name).write_bytes(result.stdout + result.stderr)
+        if check and result.returncode:
+            raise RuntimeError(f"adb {' '.join(args[:4])} failed: "
+                               f"{(result.stdout + result.stderr).decode(errors='replace').strip()}")
         return result
 
     def shot(self, name):
@@ -182,6 +218,11 @@ class ReleaseRuntime:
             raise RuntimeError(f"Wrong emulator API: {self.result['api']}; expected {self.expected_api}")
         self.result["apkSha256"] = hashlib.sha256(self.apk.read_bytes()).hexdigest()
         print(f"Testing API {self.result['api']}, page size {page}", flush=True)
+        self.stage = "emulator-preflight"
+        self.result["preflightSystemServerPid"] = wait_for_package_service()
+        self.command_file("preinstall-crash.txt", "logcat", "-b", "crash", "-d",
+                          check=False, timeout=20)
+        self.stage = "install"
         self.command_file("install.txt", "install", "-r", str(self.apk), timeout=120)
         if notification_permission_required(self.result["api"]):
             adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")

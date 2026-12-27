@@ -44,7 +44,7 @@ adb shell am instrument -w -r com.planner.app.test/androidx.test.runner.AndroidJ
 # green run. Instrumentation can return host exit zero after device-side errors.
 source_root=$(cd "$(dirname "$0")/.." && pwd)
 expected=$(grep -RhE '^[[:space:]]*@Test([[:space:]]|$)' "$source_root/android/app/src/androidTest/kotlin" | wc -l)
-[[ "$expected" -gt 0 ]]
+[[ "$expected" -ge 34 ]]
 grep -Eq "^OK \(${expected} tests?\)[[:space:]]*$" "$out/native-tests.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|shortMsg=' "$out/native-tests.txt"; then
   echo 'Native instrumentation did not complete successfully' >&2

@@ -1,7 +1,12 @@
 name: Google Play Store materials
 
 on:
+  pull_request:
+    paths:
+      - 'store/**'
+      - '.github/workflows/google-play-materials.yml'
   push:
+    branches: [main]
     paths:
       - 'store/**'
       - '.github/workflows/google-play-materials.yml'

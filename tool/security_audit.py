@@ -5,6 +5,7 @@ Only public package coordinates are sent, never task data, user data or secrets.
 An OSV match is an advisory requiring review, not necessarily exploitable.
 """
 import argparse
+import hashlib
 import json
 import pathlib
 import re
@@ -60,15 +61,39 @@ def maven_inventory(path):
     data = json.loads(path.read_text())
     if not isinstance(data, list) or not data:
         raise ValueError("Missing resolved Maven inventory")
+    return validate_maven(data)
+
+
+def validate_maven(data):
+    if not isinstance(data, list) or not data:
+        raise ValueError("Missing Maven inventory")
+    seen = set()
     for row in data:
-        if (set(row) != {"ecosystem", "name", "version"} or row["ecosystem"] != "Maven"
+        if (not isinstance(row, dict) or set(row) != {"ecosystem", "name", "version"} or row["ecosystem"] != "Maven"
                 or not isinstance(row["name"], str) or row["name"].count(":") != 1
                 or not isinstance(row["version"], str) or not row["version"]
                 or any(ch in row["version"] for ch in "+[]()," )):
             raise ValueError("Invalid resolved Maven coordinate")
         if row["name"].startswith(("androidx.work:", "androidx.glance:", "androidx.room:")):
             raise ValueError("Redundant widget dependency: " + row["name"])
+        identity = (row["name"], row["version"])
+        if identity in seen:
+            raise ValueError("Duplicate Maven coordinate")
+        seen.add(identity)
     return data
+
+
+def reviewed_inventory(lock, reviewed):
+    raw = lock.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != reviewed["pubLockSha256"]:
+        raise ValueError("Reviewed inventory does not match locked Pub dependencies")
+    pub = pub_inventory(raw.decode())
+    expected = [(row["name"], row["version"]) for row in reviewed["pub"] if row["source"] == "hosted"]
+    if len(set(expected)) != len(expected) or set(expected) != {(r["name"], r["version"]) for r in pub}:
+        raise ValueError("Reviewed hosted Pub inventory mismatch")
+    maven = validate_maven([dict(ecosystem="Maven", name=r["name"], version=r["version"])
+                            for r in reviewed["maven"]])
+    return pub + maven
 
 
 def osv_batch(queries):
@@ -100,21 +125,27 @@ def query_all(rows, send=osv_batch):
                 if token:
                     query["page_token"] = token
                 queries.append(query)
-            results = send(queries).get("results")
+            response = send(queries)
+            results = response.get("results") if isinstance(response, dict) else None
             if not isinstance(results, list) or len(results) != len(pending):
                 raise ValueError("Incomplete OSV response")
             page = []
             for (row, _), result in zip(pending, results):
-                if not isinstance(result, dict) or "error" in result:
+                if not isinstance(result, dict) or set(result) - {"vulns", "next_page_token"}:
                     raise ValueError("Invalid OSV result")
-                for vuln in result.get("vulns", []):
-                    advisory = vuln["id"]
+                vulns = result.get("vulns", [])
+                if not isinstance(vulns, list):
+                    raise ValueError("Invalid OSV vulnerability list")
+                for vuln in vulns:
+                    advisory = vuln.get("id") if isinstance(vuln, dict) else None
                     if not isinstance(advisory, str) or not advisory:
                         raise ValueError("Invalid vulnerability ID")
                     finding = {**row, "advisory": advisory}
                     if finding not in findings:
                         findings.append(finding)
                 token = result.get("next_page_token")
+                if token is not None and not isinstance(token, str):
+                    raise ValueError("Invalid OSV pagination token")
                 if token:
                     identity = (row["ecosystem"], row["name"], row["version"], token)
                     if identity in seen:
@@ -130,11 +161,16 @@ def main():
     parser.add_argument("lock", type=pathlib.Path)
     parser.add_argument("maven", type=pathlib.Path)
     parser.add_argument("report", type=pathlib.Path)
+    parser.add_argument("--reviewed", action="store_true", help="Scan reviewed inventory without building; Maven argument is the reviewed inventory JSON")
     args = parser.parse_args()
     report = {"status": "incomplete", "scanner": "OSV querybatch", "scope": "locked hosted Pub packages and resolved Android release runtime Maven modules"}
     try:
         check_backup_rules(pathlib.Path(__file__).resolve().parents[1])
-        rows = pub_inventory(args.lock.read_text()) + maven_inventory(args.maven)
+        if args.reviewed:
+            report["scope"] = "reviewed locked Pub and Android release runtime Maven inventory (no new resolution)"
+            rows = reviewed_inventory(args.lock, json.loads(args.maven.read_text()))
+        else:
+            rows = pub_inventory(args.lock.read_text()) + maven_inventory(args.maven)
         report["inventory"] = rows
         report["pubCount"] = sum(r["ecosystem"] == "Pub" for r in rows)
         report["mavenCount"] = len(rows) - report["pubCount"]

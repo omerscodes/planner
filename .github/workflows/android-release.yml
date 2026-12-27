@@ -1,21 +1,8 @@
 name: Android release readiness
 on:
+  pull_request:
   push:
-    branches: [main, feature/android-phase3-device-qa]
-    paths:
-      - '.github/qa/android-regression-campaign.txt'
-      - 'lib/**'
-      - 'assets/**'
-      - 'docs/ANDROID_DEPENDENCY_INVENTORY.json'
-      - 'THIRD_PARTY_NOTICES.md'
-      - 'LICENSE'
-      - 'test/**'
-      - 'android/**'
-      - 'tool/**'
-      - 'store/google-play/play_publication_preflight.py'
-      - 'pubspec.*'
-      - 'analysis_options.yaml'
-      - '.github/workflows/android-release.yml'
+    branches: [main]
   workflow_dispatch:
     inputs:
       mode:
@@ -37,8 +24,30 @@ on:
 permissions:
   contents: read
 
+# Cancel superseded PR runs only. Manual production preparation is never cancelled
+# by another PR/push.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      android: ${{ steps.scope.outputs.android }}
+      swift: ${{ steps.scope.outputs.swift }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: scope
+        run: python3 tool/ci_scope.py
+
   release-build:
+    needs: scope
+    if: needs.scope.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -74,17 +83,20 @@ jobs:
           path: |
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-planner-release-gradle-${{ hashFiles('tool/bootstrap_android.py', 'pubspec.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-planner-gradle-v2-${{ hashFiles('tool/bootstrap_android.py', 'pubspec.lock', 'docs/ANDROID_DEPENDENCY_INVENTORY.json') }}-release
           restore-keys: |
-            ${{ runner.os }}-planner-release-gradle-
+            ${{ runner.os }}-${{ runner.arch }}-planner-gradle-v2-${{ hashFiles('tool/bootstrap_android.py', 'pubspec.lock', 'docs/ANDROID_DEPENDENCY_INVENTORY.json') }}-
             ${{ runner.os }}-planner-gradle-v1-
+            ${{ runner.os }}-planner-release-gradle-
+            ${{ runner.os }}-planner-gradle-stress-
+
       - name: Release audit and runtime harness regression tests
         run: |
           python3 -B -m unittest discover -s tool -p 'test_*.py'
           python3 -B -m unittest discover -s store/google-play -p 'test_play_publication_preflight.py' 
       - name: Generate release project and resolve dependencies
         run: |
-          flutter create --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/planner-release"
+          flutter create --no-pub --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/planner-release"
           python3 tool/bootstrap_android.py . "$RUNNER_TEMP/planner-release"
           cd "$RUNNER_TEMP/planner-release"
           test -s "$GITHUB_WORKSPACE/pubspec.lock"
@@ -101,7 +113,8 @@ jobs:
           sudo apt-get update && sudo apt-get install -y libsqlite3-dev
           flutter analyze --no-fatal-infos
           flutter test
-      - name: Compare durable-checkpoint throughput on this runner
+      - name: Compare durable-checkpoint throughput on this runner (manual QA)
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'qa'
         working-directory: ${{ runner.temp }}/planner-release
         run: |
           set -euo pipefail
@@ -378,3 +391,38 @@ jobs:
       - name: Remove transient unsigned and signed staging files
         if: always()
         run: rm -rf "$RUNNER_TEMP/play-stage" "$RUNNER_TEMP/play-release" "$RUNNER_TEMP/promotion-input"
+
+  release-gate:
+    if: always()
+    needs: [scope, release-build, security-dependencies, release-runtime, promotion-dry-run, play-upload]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all applicable jobs
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          ANDROID: ${{ needs.scope.outputs.android }}
+          SWIFT: ${{ needs.scope.outputs.swift }}
+          RELEASE_BUILD_RESULT: ${{ needs.release-build.result }}
+          SECURITY_DEPENDENCIES_RESULT: ${{ needs.security-dependencies.result }}
+          RELEASE_RUNTIME_RESULT: ${{ needs.release-runtime.result }}
+          PROMOTION_DRY_RUN_RESULT: ${{ needs.promotion-dry-run.result }}
+          PLAY_UPLOAD_RESULT: ${{ needs.play-upload.result }}
+          MODE: ${{ inputs.mode || 'qa' }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE_RESULT" = success
+          check() {
+            local required="$1" result="$2" job="$3"
+            case "$required:$result" in
+              true:success|false:skipped) echo "$job: $result (required=$required)" ;;
+              *) echo "::error::$job: unexpected $result (required=$required)"; return 1 ;;
+            esac
+          }
+          check "$ANDROID" "$RELEASE_BUILD_RESULT" release-build
+          check "$ANDROID" "$SECURITY_DEPENDENCIES_RESULT" security-dependencies
+          check "$ANDROID" "$RELEASE_RUNTIME_RESULT" release-runtime
+          check "$ANDROID" "$PROMOTION_DRY_RUN_RESULT" promotion-dry-run
+          requested=false
+          if [ "$MODE" = play-upload ]; then requested=true; fi
+          check "$requested" "$PLAY_UPLOAD_RESULT" play-upload

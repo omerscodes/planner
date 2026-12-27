@@ -1,9 +1,5 @@
 name: Android expanded compatibility
 on:
-  push:
-    branches: [feature/android-phase3-device-qa]
-    paths:
-      - '.github/qa/android-regression-campaign.txt'
   workflow_dispatch:
     inputs:
       debug_run_id:
@@ -48,36 +44,12 @@ jobs:
               run="$RELEASE_RUN"; workflow=.github/workflows/android-release.yml; job=release-build
               names=(planner-release-QA-DO-NOT-UPLOAD)
             fi
-            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-              # A campaign push triggers fresh CI and release builds. Resolve
-              # their run IDs by the exact commit, never by most recent run.
-              run=""
-              for attempt in $(seq 1 60); do
-                run=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/${workflow##*/}/runs" \
-                  -f head_sha="$GITHUB_SHA" -f event=push -f per_page=30 \
-                  --jq '.workflow_runs[0].id // empty')
-                [[ "$run" =~ ^[0-9]+$ ]] && break
-                sleep 10
-              done
-            fi
             [[ "$run" =~ ^[0-9]+$ ]]
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > "$RUNNER_TEMP/provenance/$kind-run.json"
-            sha=$(jq -er --arg workflow "$workflow" 'select(.path == $workflow) | .head_sha' "$RUNNER_TEMP/provenance/$kind-run.json")
-            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-              [[ "$sha" == "$GITHUB_SHA" ]]
-            fi
-            # Only the artifact-producing Android job must be complete. The
-            # unrelated macOS job may remain queued; never reuse failed builds.
-            for attempt in $(seq 1 120); do
-              state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" |
-                jq -r --arg job "$job" '[.jobs[] | select(.name == $job)][0].conclusion // "pending"')
-              [[ "$state" == success ]] && break
-              if [[ "$state" == failure || "$state" == cancelled || "$state" == skipped ]]; then
-                echo "Artifact-producing job $job did not pass: $state"; exit 1
-              fi
-              sleep 10
-            done
-            [[ "$state" == success ]]
+            sha=$(jq -er --arg workflow "$workflow" 'select(.path == $workflow and .status == "completed" and (.event == "push" or .event == "workflow_dispatch")) | .head_sha' "$RUNNER_TEMP/provenance/$kind-run.json")
+            # Only exact checkouts from a completed producer, never a PR's ambiguous head SHA.
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" |
+              jq -e --arg job "$job" 'any(.jobs[]; .name == $job and .conclusion == "success")'
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" > "$RUNNER_TEMP/provenance/$kind-artifacts.json"
             for name in "${names[@]}"; do
               jq -e --arg name "$name" 'any(.artifacts[]; .name == $name and .expired == false)' "$RUNNER_TEMP/provenance/$kind-artifacts.json"
@@ -89,7 +61,7 @@ jobs:
             git diff --no-renames --name-only "$sha" HEAD > "$RUNNER_TEMP/provenance/$kind-source-diff.txt"
             while IFS= read -r path; do
               case "$path" in
-                ''|docs/*|ARCHITECTURE.md|qa/android/StressQaReceiver.kt|qa/android/background_stress.py|.github/workflows/android-compat-expanded.yml|.github/workflows/android-release-16kb-recheck.yml|tool/android_compat_matrix.sh|tool/android_compat_test.sh|tool/android_release_runtime.py|tool/test_android_release_runtime.py) ;;
+                ''|docs/*.md|docs/releases/*.json|ARCHITECTURE.md|qa/android/StressQaReceiver.kt|qa/android/background_stress.py|.github/workflows/android-compat-expanded.yml|.github/workflows/android-release-16kb-recheck.yml|tool/android_compat_matrix.sh|tool/android_compat_test.sh|tool/android_release_runtime.py|tool/test_android_release_runtime.py) ;;
                 *) echo "APK source differs: $path (run $run)"; exit 1 ;;
               esac
             done < "$RUNNER_TEMP/provenance/$kind-source-diff.txt"

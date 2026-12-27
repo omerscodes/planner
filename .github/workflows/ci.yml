@@ -1,7 +1,9 @@
 name: CI
 
 on:
+  pull_request:
   push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       upgrade_baseline_run:
@@ -12,8 +14,32 @@ on:
 permissions:
   contents: read
 
+# Cancel superseded PR runs only. Manual production preparation is never cancelled
+# by another PR/push.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      android: ${{ steps.scope.outputs.android }}
+      swift: ${{ steps.scope.outputs.swift }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: scope
+        run: |
+          python3 -B -m unittest discover -s tool -p 'test_ci_*.py'
+          python3 tool/ci_scope.py
+
   flutter:
+    needs: scope
+    if: needs.scope.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -47,28 +73,29 @@ jobs:
 
       - name: Generate a fresh Flutter project and merge Planner into it
         run: |
-          flutter create --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/planner_app"
+          flutter create --no-pub --org com.planner --project-name planner --platforms android "$RUNNER_TEMP/planner_app"
           python3 "$SRC/tool/bootstrap_android.py" "$SRC" "$RUNNER_TEMP/planner_app"
-
-      - name: Derive Gradle cache key
-        id: gradle-key
-        working-directory: ${{ runner.temp }}/planner_app
-        run: |
-          fingerprint=$( (flutter --version --machine; cat android/gradle/wrapper/gradle-wrapper.properties; cat android/settings.gradle*; cat android/app/build.gradle*) | sha256sum | cut -d' ' -f1)
-          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-planner-gradle-v1-${{ steps.gradle-key.outputs.fingerprint }}
-          restore-keys: ${{ runner.os }}-planner-gradle-v1-
+          key: ${{ runner.os }}-${{ runner.arch }}-planner-gradle-v2-${{ hashFiles('tool/bootstrap_android.py', 'pubspec.lock', 'docs/ANDROID_DEPENDENCY_INVENTORY.json') }}-debug
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-planner-gradle-v2-${{ hashFiles('tool/bootstrap_android.py', 'pubspec.lock', 'docs/ANDROID_DEPENDENCY_INVENTORY.json') }}-
+            ${{ runner.os }}-planner-gradle-v1-
+            ${{ runner.os }}-planner-release-gradle-
+            ${{ runner.os }}-planner-gradle-stress-
 
       - name: Pub get
         working-directory: ${{ runner.temp }}/planner_app
         run: |
-          if [ -f pubspec.lock ]; then flutter pub get --enforce-lockfile; else flutter pub get; fi
+          test -s "$SRC/pubspec.lock"
+          flutter pub get --enforce-lockfile
+          cmp pubspec.lock "$SRC/pubspec.lock"
+          flutter --version --machine > "$RUNNER_TEMP/flutter-sdk.json"
+          python3 "$SRC/tool/ci_evidence.py" sdk "$RUNNER_TEMP/flutter-sdk.json"
 
       - name: Analyze (errors and warnings fail; infos are reported only)
         working-directory: ${{ runner.temp }}/planner_app
@@ -76,7 +103,19 @@ jobs:
 
       - name: Test
         working-directory: ${{ runner.temp }}/planner_app
-        run: flutter test
+        run: |
+          set -euo pipefail
+          flutter test --machine --no-pub | tee "$RUNNER_TEMP/flutter-tests.jsonl"
+          python3 "$SRC/tool/ci_evidence.py" flutter "$RUNNER_TEMP/flutter-tests.jsonl"
+      - name: Upload Flutter test transcript
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: planner-flutter-test-evidence
+          path: |
+            ${{ runner.temp }}/flutter-tests.jsonl
+            ${{ runner.temp }}/flutter-sdk.json
+          if-no-files-found: warn
 
       - name: Calendar day and reminder instant in opposite system time zones
         working-directory: ${{ runner.temp }}/planner_app
@@ -191,60 +230,29 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Resolve previous build
+          fetch-depth: 0
+      - name: Resolve and validate previous completed build
         id: baseline
         env:
           GH_TOKEN: ${{ github.token }}
-          PREVIOUS_SHA: ${{ github.event.before }}
           REQUESTED_RUN: ${{ inputs.upgrade_baseline_run }}
-        run: |
-          run_id="$REQUESTED_RUN"
-          marker=.github/qa/android-regression-campaign.txt
-          if [ -z "$run_id" ] && [ "$GITHUB_EVENT_NAME" = push ] && [ -f "$marker" ] && [[ "$PREVIOUS_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            changed=$(gh api "repos/$GITHUB_REPOSITORY/compare/$PREVIOUS_SHA...$GITHUB_SHA")
-            if jq -e --arg path "$marker" 'any(.files[]; .filename == $path)' <<<"$changed" >/dev/null; then
-              # Campaign upgrades test the last pre-onboarding build, rather
-              # than reinstalling an identical candidate from a doc-only SHA.
-              run_id=$(sed -n 's/^upgrade_baseline_run=//p' "$marker")
-              [[ "$run_id" =~ ^[0-9]+$ ]] || exit 1
-            fi
-          fi
-          if [ -z "$run_id" ]; then
-            # A failed intermediate CI run might not have produced an APK.
-            # Prefer the immediate previous build, then the latest earlier
-            # artifact from this same branch (never the current candidate).
-            artifacts=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name=planner-debug-apk -f per_page=100)
-            run_id=$(jq -r --arg sha "$PREVIOUS_SHA" --arg current "$GITHUB_SHA" --arg branch "$GITHUB_REF_NAME" '
-              [.artifacts[] | select(.expired == false and .workflow_run.head_sha != $current and .workflow_run.head_branch == $branch)]
-              | sort_by(.created_at) | reverse
-              | (map(select(.workflow_run.head_sha == $sha)) | first) // first
-              | .workflow_run.id // empty' <<<"$artifacts")
-          fi
-          if [[ "$run_id" =~ ^[0-9]+$ ]]; then
-            echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::No prior APK available; manually dispatch CI with an earlier baseline run ID."
-          fi
+        run: python3 tool/ci_baseline.py
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        if: steps.baseline.outputs.run_id != ''
         with:
           name: planner-debug-apk
           run-id: ${{ steps.baseline.outputs.run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/upgrade-old
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        if: steps.baseline.outputs.run_id != ''
         with:
           name: planner-debug-apk
           path: ${{ runner.temp }}/upgrade-new
       - name: Enable KVM
-        if: steps.baseline.outputs.run_id != ''
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Verify old-to-new in-place APK update
-        if: steps.baseline.outputs.run_id != ''
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 34
@@ -254,14 +262,50 @@ jobs:
           emulator-boot-timeout: 600
           script: bash tool/android_upgrade_test.sh "$RUNNER_TEMP/upgrade-old/app-debug.apk" "$RUNNER_TEMP/upgrade-new/app-debug.apk" "$RUNNER_TEMP/upgrade-qa"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always() && steps.baseline.outputs.run_id != ''
+        if: always()
         with:
           name: planner-android-upgrade-qa
           path: ${{ runner.temp }}/upgrade-qa
           if-no-files-found: warn
 
+  android-widget-lock:
+    needs: flutter
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: planner-debug-apk
+          path: ${{ runner.temp }}/widget-app
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify actual launcher widget and secure lock-screen
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: adb install "$RUNNER_TEMP/widget-app/app-debug.apk" && python3 tool/android_preview.py "$RUNNER_TEMP/widget-qa" verify
+      - name: Upload widget and lock-screen evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: planner-android-screenshots
+          path: ${{ runner.temp }}/widget-qa
+          if-no-files-found: warn
+
   swift-shared:
-    runs-on: macos-latest
+    needs: scope
+    if: needs.scope.outputs.swift == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -278,10 +322,45 @@ jobs:
           fi
           echo "SRC=$(cd "$SRC" && pwd)" >> "$GITHUB_ENV"
 
-      - name: Compile and run the shared Swift state check
+      # The standalone Foundation contract has no Apple SDK dependencies.
+      # This is not an iOS/Xcode/widget integration test.
+      - name: Compile and run the shared Swift state check on Linux
         run: |
           mkdir -p "$RUNNER_TEMP/sw"
           cp "$SRC/ios/Shared/PlannerState.swift" "$RUNNER_TEMP/sw/PlannerState.swift"
           cp "$SRC/ci/decode_check.swift" "$RUNNER_TEMP/sw/main.swift"
+          swiftc --version
           swiftc -o "$RUNNER_TEMP/sw/decode_check" "$RUNNER_TEMP/sw/PlannerState.swift" "$RUNNER_TEMP/sw/main.swift"
           "$RUNNER_TEMP/sw/decode_check"
+
+  ci-gate:
+    if: always()
+    needs: [scope, flutter, android-compat, android-upgrade, android-widget-lock, swift-shared]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all applicable jobs
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          ANDROID: ${{ needs.scope.outputs.android }}
+          SWIFT: ${{ needs.scope.outputs.swift }}
+          FLUTTER_RESULT: ${{ needs.flutter.result }}
+          ANDROID_COMPAT_RESULT: ${{ needs.android-compat.result }}
+          ANDROID_UPGRADE_RESULT: ${{ needs.android-upgrade.result }}
+          ANDROID_WIDGET_LOCK_RESULT: ${{ needs.android-widget-lock.result }}
+          SWIFT_SHARED_RESULT: ${{ needs.swift-shared.result }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE_RESULT" = success
+          check() {
+            local required="$1" result="$2" job="$3"
+            case "$required:$result" in
+              true:success|false:skipped) echo "$job: $result (required=$required)" ;;
+              *) echo "::error::$job: unexpected $result (required=$required)"; return 1 ;;
+            esac
+          }
+          check "$ANDROID" "$FLUTTER_RESULT" flutter
+          check "$ANDROID" "$ANDROID_COMPAT_RESULT" android-compat
+          check "$ANDROID" "$ANDROID_UPGRADE_RESULT" android-upgrade
+          check "$ANDROID" "$ANDROID_WIDGET_LOCK_RESULT" android-widget-lock
+          check "$SWIFT" "$SWIFT_SHARED_RESULT" swift-shared
