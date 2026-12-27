@@ -58,6 +58,12 @@ class ReleaseAuditTest(unittest.TestCase):
     def test_valid_manifest(self):
         self.assertEqual(manifest_checks(MANIFEST, "1.0.0", 5)["targetSdk"], 36)
 
+    def test_sdk_regression_gate(self):
+        with self.assertRaises(ValueError):
+            manifest_checks(MANIFEST.replace('targetSdkVersion="36"', 'targetSdkVersion="35"'), "1.0.0", 5)
+        with self.assertRaises(ValueError):
+            manifest_checks(MANIFEST.replace('minSdkVersion="26"', 'minSdkVersion="27"'), "1.0.0", 5)
+
     def test_permission_gate(self):
         with self.assertRaisesRegex(ValueError, "Unexpected permissions"):
             manifest_checks(MANIFEST.replace("<application", '<uses-permission android:name="android.permission.INTERNET"/><application'), "1.0.0", 5)

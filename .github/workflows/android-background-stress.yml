@@ -1,16 +1,8 @@
 name: Android background and synchronization stress
 on:
+  pull_request:
   push:
-    branches: [main, feature/android-phase3-device-qa]
-    paths:
-      - '.github/qa/android-regression-campaign.txt'
-      - '.github/workflows/android-background-stress.yml'
-      - 'qa/android/**'
-      - 'qa/dart/**'
-      - 'lib/**'
-      - 'assets/**'
-      - 'android/**'
-      - 'pubspec.*'
+    branches: [main]
   workflow_dispatch:
     inputs:
       reuse_build_run:
@@ -22,12 +14,34 @@ permissions:
   contents: read
   actions: read
 
+# Cancel superseded PR runs only. Manual production preparation is never cancelled
+# by another PR/push.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      android: ${{ steps.scope.outputs.android }}
+      swift: ${{ steps.scope.outputs.swift }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: scope
+        run: python3 tool/ci_scope.py
+
   build:
+    needs: scope
+    if: needs.scope.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      REUSE_RUN: ${{ inputs.reuse_build_run || (github.event.before == '9e6055368c7ae2bf0287fc23efa5529928411d99' && '51643334962' || '') }}
+      REUSE_RUN: ${{ inputs.reuse_build_run || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -41,11 +55,11 @@ jobs:
           set -euo pipefail
           [[ "$REUSE_RUN" =~ ^[0-9]+$ ]]
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN")
-          sha=$(jq -er 'select(.path == ".github/workflows/android-background-stress.yml") | .head_sha' <<<"$run")
+          sha=$(jq -er 'select(.path == ".github/workflows/android-background-stress.yml" and .status == "completed" and (.event == "push" or .event == "workflow_dispatch")) | .head_sha' <<<"$run")
           git merge-base --is-ancestor "$sha" HEAD
           while IFS= read -r path; do
             case "$path" in
-              ''|.github/workflows/android-background-stress.yml|qa/android/background_stress.py|docs/*) ;;
+              ''|.github/workflows/android-background-stress.yml|qa/android/background_stress.py|docs/*.md) ;;
               *) echo "Existing APKs do not match source: $path"; exit 1 ;;
             esac
           done < <(git diff --no-renames --name-only "$sha" HEAD)
@@ -107,6 +121,7 @@ jobs:
           cp qa/dart/background_stress_test.dart "$RUNNER_TEMP/stress-app/test/"
           cd "$RUNNER_TEMP/stress-app"
           flutter pub get --enforce-lockfile
+          cmp pubspec.lock "$GITHUB_WORKSPACE/pubspec.lock"
       - name: Advanced SQLite concurrency and journal fault-injection test
         if: env.REUSE_RUN == ''
         working-directory: ${{ runner.temp }}/stress-app
@@ -208,3 +223,29 @@ jobs:
           name: planner-stress-api-${{ matrix.api }}-page-${{ matrix.page }}
           path: ${{ runner.temp }}/stress-evidence
           if-no-files-found: warn
+
+  stress-gate:
+    if: always()
+    needs: [scope, build, stress]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all applicable jobs
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          ANDROID: ${{ needs.scope.outputs.android }}
+          SWIFT: ${{ needs.scope.outputs.swift }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          STRESS_RESULT: ${{ needs.stress.result }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE_RESULT" = success
+          check() {
+            local required="$1" result="$2" job="$3"
+            case "$required:$result" in
+              true:success|false:skipped) echo "$job: $result (required=$required)" ;;
+              *) echo "::error::$job: unexpected $result (required=$required)"; return 1 ;;
+            esac
+          }
+          check "$ANDROID" "$BUILD_RESULT" build
+          check "$ANDROID" "$STRESS_RESULT" stress

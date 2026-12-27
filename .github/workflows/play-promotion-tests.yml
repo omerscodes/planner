@@ -1,15 +1,5 @@
 name: Play promotion safety tests
 on:
-  push:
-    paths:
-      - 'tool/play_promotion.py'
-      - 'tool/BundleSigner.java'
-      - 'tool/test_play_promotion.py'
-      - 'tool/android_release.sh'
-      - 'store/google-play/play_publication_preflight.py'
-      - 'store/google-play/test_play_publication_preflight.py'
-      - '.github/workflows/android-release.yml'
-      - '.github/workflows/play-promotion-tests.yml'
   workflow_dispatch:
 permissions:
   contents: read

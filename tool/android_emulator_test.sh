@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # CI-only: uses an empty, disposable emulator, never someone's device.
 set -euo pipefail
+source_root="$(cd "$(dirname "$0")/.." && pwd)"
 app="$1"
 out="$2"
 mkdir -p "$out"
@@ -42,6 +43,7 @@ adb shell am force-stop com.planner.app
 adb uninstall com.planner.app
 cd "$app/android"
 ./gradlew :app:connectedDebugAndroidTest --stacktrace | tee "$out/native-tests.txt"
+python3 "$source_root/tool/ci_evidence.py" native "$app/build/app/outputs/androidTest-results/connected"
 
 # Do not hide either UI failure, even when native integration succeeds.
 exit "$ui_status"
